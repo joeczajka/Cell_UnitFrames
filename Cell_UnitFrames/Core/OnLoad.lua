@@ -64,7 +64,15 @@ local function OnCellInitialUpdateLayout(_layout)
         function(which) CUF:Fire("UpdateVisibility", which) end)
 
     Cell.RegisterCallback("UpdateAppearance", "CUF_UpdateAppearance",
-        function(kind) CUF:Fire("UpdateAppearance", kind) end)
+        function(kind)
+            CUF:Fire("UpdateAppearance", kind)
+            -- Cell's global font changed: every widget resolves its font through
+            -- Cell's F.GetFont. Do a full widget update, since some widgets (cast
+            -- bar texts) only re-apply fonts on a full update, not a "font" one.
+            if kind == "font" then
+                CUF:Fire("UpdateWidget")
+            end
+        end)
 
     Cell.RegisterCallback("UpdateQueuedClickCastings", "CUF_UpdateQueuedClickCastings",
         function() CUF:Fire("UpdateClickCasting", true, true) end)
