@@ -1,6 +1,8 @@
 ---@class CUF
 local CUF = select(2, ...)
 
+local Util = CUF.Util
+
 ---@class CUF.Mixin
 local Mixin = CUF.Mixin
 
@@ -41,7 +43,7 @@ function EventMixin:_OnEvent(event, unit, ...)
 
         -- WORKAROUND https://github.com/Stanzilla/WoWUIBugs/issues/708
         -- The game fires events for arenaX when it actually should be sending for boss(X+5)
-        if brokenUnitMap[unit] == self._unit and not UnitExists(unit) then
+        if brokenUnitMap[unit] == self._unit and not Util.SafeUnitExists(unit) then
             unit = brokenUnitMap[unit]
         end
 
@@ -72,13 +74,16 @@ function EventMixin:AddEventListener(event, callback, unitLess)
             -- WORKAROUND https://github.com/Stanzilla/WoWUIBugs/issues/708
             -- The game fires events for arenaX when it actually should be sending for boss(X+5)
             local unit = self._unit
-            if brokenUnitMap[unit] and not UnitExists(unit) then
+            if brokenUnitMap[unit] and not Util.SafeUnitExists(unit) then
                 unit = brokenUnitMap[unit]
             end
             -- In case we try to register a non-unit event we need to catch the error
             if not pcall(self.RegisterUnitEvent, self, event, unit) then
                 CUF:Log("Failed to RegisterUnitEvent:", event, "for:", unit)
 
+                -- The event is global. Mark this handler unit-less so the first
+                -- frame receives it, matching frames registered after the cache is set.
+                unitLess = true
                 unitLessEvents[event] = true
 
                 self:RegisterEvent(event)

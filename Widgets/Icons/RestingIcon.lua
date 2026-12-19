@@ -2,6 +2,7 @@
 local CUF = select(2, ...)
 
 local Cell = CUF.Cell
+local F = Cell.funcs
 
 ---@class CUF.widgets
 local W = CUF.widgets
@@ -64,19 +65,25 @@ local function Update(button, event, ...)
     if restingIcon.enabled and (status or restingIcon._isSelected) then
         if restingIcon.hideAtMaxLevel then
             local level = UnitEffectiveLevel(unit)
+            local levelOk = F.IsValueNonSecret(level)
 
             -- UnitLevel can return outdated value, so if we have a value from the event
             -- We use that instead
             if event == "PLAYER_LEVEL_UP" then
                 local newLevel = ...
-                if newLevel and newLevel > level then
+                if newLevel and levelOk and newLevel > level then
                     level = newLevel
                 end
             elseif event == "PLAYER_LEVEL_CHANGED" then
                 local _, newLevel = ...
-                if newLevel and newLevel > level then
+                if newLevel and levelOk and newLevel > level then
                     level = newLevel
                 end
+            end
+
+            if not levelOk then
+                restingIcon:Show()
+                return
             end
 
             if level == maxLevel then
@@ -109,7 +116,8 @@ end
 ---@param self RestingIconWidget
 local function UpdateEventListeners(self)
     if self.hideAtMaxLevel then
-        if UnitEffectiveLevel(self._owner.states.unit) < maxLevel then
+        local lev = UnitEffectiveLevel(self._owner.states.unit)
+        if not F.IsValueNonSecret(lev) or lev < maxLevel then
             self._owner:AddEventListener("PLAYER_UPDATE_RESTING", Update, true)
             self._owner:AddEventListener("PLAYER_LEVEL_CHANGED", Update, true)
             self._owner:AddEventListener("PLAYER_LEVEL_UP", Update, true)

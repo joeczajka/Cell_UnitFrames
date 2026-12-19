@@ -1,6 +1,9 @@
 ---@class CUF
 local CUF = select(2, ...)
 
+local Cell = CUF.Cell
+local F = Cell.funcs
+
 ---@class CUF.widgets
 local W = CUF.widgets
 
@@ -10,6 +13,7 @@ local DB = CUF.DB
 local Builder = CUF.Builder
 local Handler = CUF.Handler
 local P = CUF.PixelPerfect
+local Util = CUF.Util
 
 local ALT_POWERS = {
     DRUID = {
@@ -122,7 +126,7 @@ end
 local function ShouldShow(self, event)
     if self.hideOutOfCombat then
         if event == "PLAYER_REGEN_ENABLED" then return false end
-        if not UnitAffectingCombat("player") then return false end
+        if not Util.SafeUnitAffectingCombat("player") then return false end
     end
 
     if not self.altPowerType then return false end
@@ -146,9 +150,13 @@ local function UpdatePower(button, event, unit, powerType)
 
     local power = UnitPower(unit, altPowerBar.altPowerTypeID)
 
-    if altPowerBar.hideIfEmpty and power == 0 then
+    local hideEmpty = altPowerBar.hideIfEmpty and F.IsValueNonSecret(power) and power == 0
+    local hideFull = altPowerBar.hideIfFull and F.IsValueNonSecret(power) and F.IsValueNonSecret(altPowerBar.maxPower)
+        and power == altPowerBar.maxPower
+
+    if hideEmpty then
         altPowerBar:Hide()
-    elseif altPowerBar.hideIfFull and power == altPowerBar.maxPower then
+    elseif hideFull then
         altPowerBar:Hide()
     else
         altPowerBar:Show()

@@ -14,6 +14,7 @@ local Builder = CUF.Builder
 local Handler = CUF.Handler
 local P = CUF.PixelPerfect
 
+local UnitHealth = UnitHealth
 local UnitHealthMax = UnitHealthMax
 local UnitGetIncomingHeals = UnitGetIncomingHeals
 
@@ -78,22 +79,27 @@ local function Update(button)
         healPrediction.overHealGlowReverse:Hide()
     end
 
-    -- Preview
+    -- Preview (menu): avoid UnitHealth — may be secret on Midnight 12.0+
     if healPrediction._isSelected then
         healPrediction:Show()
-
-        local healthPercent = UnitHealth(unit) / UnitHealthMax(unit)
-
-        healPrediction:SetValue(0.4, healthPercent)
+        healPrediction:SetValue(0.4, 0.5)
         return
     end
 
     local totalIncomingHeal = UnitGetIncomingHeals(unit) or 0
+    local maxH = UnitHealthMax(unit)
+    local cur = UnitHealth(unit)
+    if not F.IsValueNonSecret(totalIncomingHeal) or not F.IsValueNonSecret(maxH)
+        or not F.IsValueNonSecret(cur) then
+        healPrediction:Hide()
+        return
+    end
+
     if totalIncomingHeal > 0 then
         healPrediction:Show()
 
-        local healPercent = totalIncomingHeal / UnitHealthMax(unit)
-        local healthPercent = UnitHealth(unit) / UnitHealthMax(unit)
+        local healPercent = totalIncomingHeal / maxH
+        local healthPercent = cur / maxH
 
         healPrediction:SetValue(healPercent, healthPercent)
         return

@@ -13,7 +13,7 @@ local function OverrideHideBlizzard()
     -- Override default function
     CUF.HideBlizzardUnitFrame = function(self, unit)
         -- Early return on specific units
-        if unit == "target" or unit == "targetoftarget" or unit == "focus" then
+        if unit == "target" or unit == "targettarget" or unit == "focus" then
             return
         end
 

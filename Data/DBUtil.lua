@@ -39,6 +39,16 @@ function DB.InitDB()
 
     CUF_DB.useScaling = CUF_DB.useScaling or false
 
+    if CUF_DB.debug == nil then
+        CUF_DB.debug = false
+    end
+
+    -- UI language for Cell + CUF menus ("auto" | "enUS" | "ukUA"), independent of GetLocale().
+    -- Default English; switch in General → UI Language.
+    if type(CUF_DB.uiLocale) ~= "string" or CUF_DB.uiLocale == "" then
+        CUF_DB.uiLocale = "enUS"
+    end
+
     ---@type Defaults.BlizzardFrames
     CUF_DB.blizzardFrames = CUF_DB.blizzardFrames or Util:CopyDeep(Defaults.BlizzardFrames)
 
@@ -158,12 +168,18 @@ function DB.RestoreFromBackup(backupType)
 
     ---@type CUF.database.backup
     local backup = CUF_DB.backups[backupType]
-    CUF:Log("|cff00ccffRestoreBackup:|r", backupType, backup.timestamp)
 
     if not backup then
         CUF:Warn("Failed to restore! No backup found.")
         return
     end
+
+    if not backup.layouts then
+        CUF:Warn("Failed to restore! Backup has no layout data.")
+        return
+    end
+
+    CUF:Log("|cff00ccffRestoreBackup:|r", backupType, backup.timestamp)
 
     -- TODO: Later this should bounce the restore completely on version mismatch
     -- For now it might be okay to just verify the DB

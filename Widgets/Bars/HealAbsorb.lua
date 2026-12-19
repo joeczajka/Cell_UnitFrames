@@ -61,18 +61,25 @@ local function Update(button)
         return
     end
 
-    -- Preview
+    -- Preview (menu): avoid UnitHealth — may be secret on Midnight 12.0+
     if healAbsorb._isSelected then
-        local healthPercent = UnitHealth(unit) / UnitHealthMax(unit)
         healAbsorb:Show()
-        healAbsorb:SetValue(0.4, healthPercent)
+        healAbsorb:SetValue(0.4, 0.5)
         return
     end
 
     local totalHealAbsorb = UnitGetTotalHealAbsorbs(unit)
+    local maxH = UnitHealthMax(unit)
+    local cur = UnitHealth(unit)
+    if not F.IsValueNonSecret(totalHealAbsorb) or not F.IsValueNonSecret(maxH)
+        or not F.IsValueNonSecret(cur) then
+        healAbsorb:Hide()
+        return
+    end
+
     if totalHealAbsorb > 0 then
-        local healAbsorbPercent = totalHealAbsorb / UnitHealthMax(unit)
-        local healthPercent = UnitHealth(unit) / UnitHealthMax(unit)
+        local healAbsorbPercent = totalHealAbsorb / maxH
+        local healthPercent = cur / maxH
         healAbsorb:Show()
         healAbsorb:SetValue(healAbsorbPercent, healthPercent)
         return

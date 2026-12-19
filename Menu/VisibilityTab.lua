@@ -58,7 +58,7 @@ function VisibilityTab.LoadUnit(unit)
     VisibilityTab.visibilityEditBox:SetText(visibility)
 end
 
-CUF:RegisterCallback("LoadPageDB", "FaderTab_LoadUnit", VisibilityTab.LoadUnit)
+CUF:RegisterCallback("LoadPageDB", "VisibilityTab_LoadUnit", VisibilityTab.LoadUnit)
 
 -------------------------------------------------
 -- MARK: Create
@@ -67,13 +67,13 @@ CUF:RegisterCallback("LoadPageDB", "FaderTab_LoadUnit", VisibilityTab.LoadUnit)
 function VisibilityTab:Create()
     local sectionWidth = unitFramesTab.tabAnchor:GetWidth()
 
-    self.window = CUF:CreateFrame("CUF_Menu_UnitFrame_Fader", unitFramesTab.window,
+    self.window = CUF:CreateFrame("CUF_Menu_UnitFrame_Visibility", unitFramesTab.window,
         sectionWidth,
         self.height, true)
     self.window:SetPoint("TOPLEFT", unitFramesTab.tabAnchor, "TOPLEFT")
     self.unit = const.UNIT.PLAYER
 
-    local checkBoxSection = CUF:CreateFrame("CUF_Menu_UnitFrame_Fader_CheckBoxSection", self.window, sectionWidth - 10,
+    local checkBoxSection = CUF:CreateFrame("CUF_Menu_UnitFrame_Visibility_CheckBoxSection", self.window, sectionWidth - 10,
         65, false, true)
     checkBoxSection:SetPoint("TOPLEFT", self.window, "TOPLEFT", 5, -5)
 

@@ -22,7 +22,14 @@ local function AddTag()
     -- The return value of the function will be used as the value of the tag
     -- It is expected that the return type is either `string` or `nil`
     W:AddTag("level", "UNIT_LEVEL", function(unit)
-        return tostring(UnitLevel(unit))
+        local Cell = CUF.Cell
+        local F = Cell.funcs
+        local lv = UnitLevel(unit)
+        if Cell.isMidnight and not F.IsValueNonSecret(lv) then
+            local ok, s = pcall(tostring, lv)
+            return ok and s or "?"
+        end
+        return tostring(lv)
     end)
 
     -- Add a new tag that shows the current HP of the unit, updating every 0.25 seconds
@@ -35,7 +42,14 @@ local function AddTag()
     -- The return value of the function will be used as the value of the tag
     -- It is expected that the return type is either `string` or `nil`
     W:AddTag("throttledcurhp", 0.25, function(unit)
-        return tostring(UnitHealth(unit))
+        local Cell = CUF.Cell
+        local F = Cell.funcs
+        local Util = CUF.Util
+        local hp = UnitHealth(unit)
+        if Cell.isMidnight and not F.IsValueNonSecret(hp) then
+            return Util.SecretAbbrevNumber(hp)
+        end
+        return tostring(hp)
     end)
 end
 Cell.RegisterCallback("CUF_AddonLoaded", "Snippet_AddCustomTag", AddTag)

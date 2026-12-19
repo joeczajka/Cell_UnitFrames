@@ -1,6 +1,10 @@
 ---@class CUF
 local CUF = select(2, ...)
 
+local Cell = CUF.Cell
+local F = Cell.funcs
+local Util = CUF.Util
+
 ---@class CUF.widgets
 local W = CUF.widgets
 
@@ -144,12 +148,13 @@ local function UpdateColors(self)
         local color
 
         local spec = GetSpecialization()
-        if spec == SPEC_DEATHKNIGHT_BLOOD then
-            color = DB.GetColors().runes.bloodRune
-        elseif spec == SPEC_DEATHKNIGHT_FROST then
+        if spec == SPEC_DEATHKNIGHT_FROST then
             color = DB.GetColors().runes.frostRune
         elseif spec == SPEC_DEATHKNIGHT_UNHOLY then
             color = DB.GetColors().runes.unholyRune
+        else
+            -- Blood, or no spec yet (e.g. during loading) - don't pass nil to SetBarColor
+            color = DB.GetColors().runes.bloodRune
         end
 
         for i = 1, self.maxPower do
@@ -259,7 +264,7 @@ end
 local function ShouldShow(self, event)
     if self.hideOutOfCombat then
         if event == "PLAYER_REGEN_ENABLED" then return false end
-        if not UnitAffectingCombat("player") then return false end
+        if not Util.SafeUnitAffectingCombat("player") then return false end
     end
     if not self.classPowerID then return false end
     if self.requiredPowerType and self.requiredPowerType ~= UnitPowerType("player") then return false end
@@ -276,7 +281,7 @@ end
 ---@param powerType string?
 local function UpdatePower(button, event, unit, powerType)
     --CUF:Log(event, unit, powerType)
-    if not (powerType and unit and UnitIsUnit(unit, "player")) then return end
+    if not (powerType and unit and Util.SafeUnitIsUnit(unit, "player")) then return end
 
     local classBar = button.widgets.classBar
     if powerType ~= classBar.powerType then
@@ -384,6 +389,7 @@ local function UpdateEssence(button, event, unit, powerType)
     end
 
     local current = UnitPower(unit, Enum.PowerType.Essence)
+    if Cell.isMidnight and not F.IsValueNonSecret(current) then return end
     -- No need to update if the current value is the same as the last one
     if current == classBar.lastPower then return end
 
@@ -450,6 +456,11 @@ local function UpdateRune(bar)
         bar:SetValue(1)
         bar:StopRuneTimer()
     else
+        if Cell.isMidnight and (not F.IsValueNonSecret(duration) or not F.IsValueNonSecret(start)) then
+            bar:SetValue(0)
+            bar:StartRuneTimer()
+            return
+        end
         local timeLeft = duration - (GetTime() - start)
         local progress = 1 - (timeLeft / duration)
         bar:SetValue(progress)

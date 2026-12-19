@@ -201,7 +201,17 @@ local function UnitFrame_OnTick(self)
 
         if self.states.unit and self.states.displayedUnit then
             local displayedGuid = UnitGUID(self.states.displayedUnit)
-            if displayedGuid ~= self.__displayedGuid then
+            -- Midnight: either side can be secret; `displayedGuid ~= __displayedGuid` errors if one is secret.
+            local dgChanged = false
+            if Cell.isMidnight then
+                local ok, diff = pcall(function()
+                    return displayedGuid ~= self.__displayedGuid
+                end)
+                dgChanged = ok and diff or true
+            else
+                dgChanged = displayedGuid ~= self.__displayedGuid
+            end
+            if dgChanged then
                 -- NOTE: displayed unit entity changed
                 F.RemoveElementsExceptKeys(self.states, "unit", "displayedUnit")
                 self.__displayedGuid = displayedGuid
@@ -210,21 +220,51 @@ local function UnitFrame_OnTick(self)
             end
 
             local guid = UnitGUID(self.states.unit)
-            if guid and guid ~= self.__unitGuid then
+            local ugChanged = false
+            if guid then
+                if Cell.isMidnight then
+                    local ok, diff = pcall(function()
+                        return guid ~= self.__unitGuid
+                    end)
+                    ugChanged = ok and diff or true
+                else
+                    ugChanged = guid ~= self.__unitGuid
+                end
+            end
+            if guid and ugChanged then
                 -- CUF:Log("guidChanged:", self:GetName(), self.states.unit, guid)
                 -- NOTE: unit entity changed
                 self.__unitGuid = guid
 
                 -- NOTE: only save players' names
-                if UnitIsPlayer(self.states.unit) then
+                if Util.SafeUnitIsPlayer(self.states.unit) then
                     local name = Util:GetUnitNameWithServer(self.states.unit)
-                    if (name and self.__nameRetries and self.__nameRetries >= 4) or (name and name ~= UNKNOWN and name ~= UNKNOWNOBJECT) then
+                    local nameOk = false
+                    if name then
+                        if self.__nameRetries and self.__nameRetries >= 4 then
+                            nameOk = true
+                        elseif Cell.isMidnight and F.IsSecretValue(name) then
+                            nameOk = true
+                        else
+                            nameOk = (name ~= UNKNOWN and name ~= UNKNOWNOBJECT)
+                        end
+                    end
+                    if nameOk then
                         self.__unitName = name
                         self.__nameRetries = nil
                     else
                         -- NOTE: update on next tick
                         self.__nameRetries = (self.__nameRetries or 0) + 1
                         self.__unitGuid = nil
+                    end
+                else
+                    local name = UnitName(self.states.unit)
+                    if name then
+                        if Cell.isMidnight and F.IsSecretValue(name) then
+                            self.__unitName = name
+                        elseif name ~= UNKNOWN and name ~= UNKNOWNOBJECT then
+                            self.__unitName = name
+                        end
                     end
                 end
             end
@@ -306,6 +346,9 @@ function CUFUnitButton_OnLoad(button)
 
     ---@diagnostic disable-next-line: missing-fields
     button.widgets = {}
+    if Cell.isMidnight and CreateUnitHealPredictionCalculator then
+        button.widgets.healthCalculator = CreateUnitHealPredictionCalculator()
+    end
     ---@diagnostic disable-next-line: missing-fields
     button.states = {}
 

@@ -20,6 +20,16 @@ local UnitIsFriend = UnitIsFriend
 local UnitCanAttack = UnitCanAttack
 local tinsert = table.insert
 
+-- Lower number = higher priority. Magic first matches typical healer dispel order.
+local DISPEL_PRIORITY = {
+    Magic = 1,
+    Curse = 2,
+    Poison = 3,
+    Disease = 4,
+    Bleed = 5,
+    Enrage = 6,
+}
+
 local function GetDebuffTypeColor(type)
     if type == "Enrage" then
         return 0.05, 0.85, 0.94
@@ -115,10 +125,20 @@ local function Update(button, buffsChanged, debuffsChanged, dispelsChanged, full
         return
     end
 
-    -- TODO: Add prio? right now we just take first
+    -- Pick the highest-priority matching type (Magic > Curse > Poison > Disease > Bleed > Enrage).
     local foundDispel = false
+    local bestType
+    local bestPrio = 99
 
-    local isFriend = UnitIsFriend("player", button.states.unit) and not UnitCanAttack("player", button.states.unit)
+    local isFriend
+    if Cell.isMidnight then
+        local ok, v = pcall(function()
+            return UnitIsFriend("player", button.states.unit) and not UnitCanAttack("player", button.states.unit)
+        end)
+        isFriend = ok and v or false
+    else
+        isFriend = UnitIsFriend("player", button.states.unit) and not UnitCanAttack("player", button.states.unit)
+    end
     if isFriend and not dispelsChanged then return end
     if not isFriend and not stealableChanged then return end
 
@@ -126,15 +146,25 @@ local function Update(button, buffsChanged, debuffsChanged, dispelsChanged, full
 
     button:IterateAuras(type, function(aura)
         if not dispels:ShouldShowDispel(aura.dispelName, aura.isDispellable) then return end
-        foundDispel = true
 
-        dispels:SetDispelHighlight(aura.dispelName)
-        dispels:SetDispelIcon(aura.dispelName)
-        dispels:SetDispelGlow(aura.dispelName)
-        dispels:Show()
-
-        return true
+        local prio = DISPEL_PRIORITY[aura.dispelName] or 99
+        if prio < bestPrio then
+            bestPrio = prio
+            bestType = aura.dispelName
+            -- Magic is the best possible match; stop early.
+            if prio == 1 then
+                return true
+            end
+        end
     end)
+
+    if bestType then
+        foundDispel = true
+        dispels:SetDispelHighlight(bestType)
+        dispels:SetDispelIcon(bestType)
+        dispels:SetDispelGlow(bestType)
+        dispels:Show()
+    end
 
     if not foundDispel then
         if dispels.activeIconType then
@@ -171,13 +201,23 @@ end
 -- MARK: Functions
 -------------------------------------------------
 
+-- Midnight: AuraData booleans (`isDispellable`, …) may be secret — never `if x` / `not x` on them.
+---@param v any
+---@return boolean
+local function AuraDataBool(v)
+    local ok, r = pcall(function()
+        return v and true or false
+    end)
+    return ok and r or false
+end
+
 ---@param self DispelsWidget
 ---@param dispelType string
 ---@param isDispellable boolean
 ---@return boolean
 local function ShouldShowDispel(self, dispelType, isDispellable)
     if dispelType == "none" then return false end
-    if self.onlyShowDispellable and not isDispellable then return false end
+    if self.onlyShowDispellable and not AuraDataBool(isDispellable) then return false end
 
     return self.dispelTypes[dispelType]
 end

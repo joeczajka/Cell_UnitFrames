@@ -64,9 +64,18 @@ local function Update(button)
     if not unit then return end
 
     button.states.name = UnitName(unit)
-    button.states.fullName = F.UnitFullName(unit)
+    button.states.fullName = Util.SafeUnitFullName(unit)
+    -- Midnight: only substitute a cached name when we have one; keep secret names for SetText.
+    if Cell.isMidnight then
+        if button.states.name and F.IsSecretValue(button.states.name) and button.__unitName then
+            button.states.name = button.__unitName
+        end
+        if button.states.fullName and F.IsSecretValue(button.states.fullName) then
+            button.states.fullName = button.states.name
+        end
+    end
     button.states.guid = UnitGUID(unit)
-    button.states.isPlayer = UnitIsPlayer(unit)
+    button.states.isPlayer = Util.SafeUnitIsPlayer(unit)
     button.states.class = UnitClassBase(unit) --! update class or it may be nil
 
     if not button.widgets.nameText.enabled then return end
@@ -103,6 +112,22 @@ function W:CreateNameText(button)
 
     function nameText:UpdateName()
         local name = GetTranslitCellNickname(button.states.name, button.states.fullName)
+        if not name then
+            nameText.text:SetText("")
+            return
+        end
+        -- Midnight: never compare secret name string to "" in Lua.
+        if Cell.isMidnight and F.IsSecretValue(name) then
+            if self.format ~= CUF.constants.NameFormat.FULL_NAME then
+                name = self.FormatName(name, self.format)
+            end
+            self.UpdateTextWidth(nameText.text, name, nameText.width, button)
+            return
+        end
+        if name == "" then
+            nameText.text:SetText("")
+            return
+        end
 
         if self.format ~= CUF.constants.NameFormat.FULL_NAME then
             name = self.FormatName(name, self.format)

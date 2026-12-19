@@ -24,6 +24,20 @@ local UnitHealth = UnitHealth
 local UnitHealthMax = UnitHealthMax
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
 
+--- SmoothStatusBarMixin caches min/max; its per-frame Clamp() throws if values were ever secret.
+--- On Midnight always use native SetValue / SetMinMaxValues (see Cell UnitButton_UpdatePower).
+---@param button CUFUnitButton
+local function UseSmoothHealthBar(button)
+    if Cell.isMidnight then
+        return false
+    end
+    if CellDB["appearance"]["barAnimation"] ~= "Smooth" then
+        return false
+    end
+    local h, hm = button.states.health, button.states.healthMax
+    return Util.IsSafeNumber(h) and Util.IsSafeNumber(hm)
+end
+
 -------------------------------------------------
 -- MARK: Button Update HealthBar
 -------------------------------------------------
@@ -45,6 +59,18 @@ function U:UnitFrame_UpdateHealthColor(button, fullUpdate)
     local barR, barG, barB
     local lossR, lossG, lossB
     local cur, max = UnitHealth(unit), UnitHealthMax(unit)
+    -- Secret HP: native SetValue still fills the bar; use class (or green) colors instead of flat gray.
+    if Cell.isMidnight and (not F.IsValueNonSecret(cur) or not F.IsValueNonSecret(max)) then
+        local r, g, b = Util:GetUnitClassColor(unit)
+        if r then
+            healthBar:SetStatusBarColor(r, g, b, healthBar.barA)
+            button.widgets.healthBarLoss:SetVertexColor(r * 0.45, g * 0.45, b * 0.45, healthBar.lossA)
+        else
+            healthBar:SetStatusBarColor(0.1, 0.78, 0.1, healthBar.barA)
+            button.widgets.healthBarLoss:SetVertexColor(0.05, 0.35, 0.05, healthBar.lossA)
+        end
+        return
+    end
     local healthPct = max > 0 and (cur / max) or 0
 
     -- TODO: Revist this
@@ -52,17 +78,48 @@ function U:UnitFrame_UpdateHealthColor(button, fullUpdate)
     local swapHealthAndLossColors
     local deadOrGhost = UnitIsDeadOrGhost(unit)
     if healthBar.swapHostileColors then
-        if (not deadOrGhost or not healthBar.useDeathColor)
-            and (UnitCanAttack("player", unit) or not UnitIsFriend("player", unit)) then
+        local hostile
+        if Cell.isMidnight then
+            local ok, v = pcall(function()
+                return UnitCanAttack("player", unit) or not UnitIsFriend("player", unit)
+            end)
+            hostile = ok and Util.ApiBoolToLuaBool(v)
+        else
+            hostile = UnitCanAttack("player", unit) or not UnitIsFriend("player", unit)
+        end
+        if (not deadOrGhost or not healthBar.useDeathColor) and hostile then
             healthPct = 1 - healthPct
             swapHealthAndLossColors = true
         end
     end
 
     local barA, lossA = healthBar.barA, healthBar.lossA
-    if not UnitIsConnected(unit) then
+    local disconnected
+    if Cell.isMidnight then
+        local ok, v = pcall(UnitIsConnected, unit)
+        disconnected = ok and not Util.ApiBoolToLuaBool(v)
+    else
+        disconnected = not UnitIsConnected(unit)
+    end
+    if disconnected then
         barR, barG, barB = 0.4, 0.4, 0.4
         lossR, lossG, lossB = 0.4, 0.4, 0.4
+    elseif Cell.isMidnight then
+        local ok, charmedEnemy = pcall(function()
+            return UnitIsCharmed(unit) and UnitIsEnemy("player", unit)
+        end)
+        if ok and Util.ApiBoolToLuaBool(charmedEnemy) then
+            barR, barG, barB, barA = 0.5, 0, 1, 1
+            lossR, lossG, lossB, lossA = barR * 0.2, barG * 0.2, barB * 0.2, 1
+        elseif button.states.inVehicle then
+            barR, barG, barB, lossR, lossG, lossB = Util:GetHealthBarColor(button.healthBarColorType,
+                button.healthLossColorType, healthPct,
+                deadOrGhost, 0, 1, 0.2)
+        else
+            barR, barG, barB, lossR, lossG, lossB = Util:GetHealthBarColor(button.healthBarColorType,
+                button.healthLossColorType, healthPct,
+                deadOrGhost, CUF.Util:GetUnitClassColor(button.states.unit))
+        end
     elseif UnitIsCharmed(unit) and UnitIsEnemy("player", unit) then
         barR, barG, barB, barA = 0.5, 0, 1, 1
         lossR, lossG, lossB, lossA = barR * 0.2, barG * 0.2, barB * 0.2, 1
@@ -97,20 +154,30 @@ local function UpdateUnitHealthState(button)
 
     local health = UnitHealth(unit)
     local healthMax = UnitHealthMax(unit)
-    health = math.min(health, healthMax) --! diff
+    local healthReadable = F.IsValueNonSecret(health)
+    local maxReadable = F.IsValueNonSecret(healthMax)
+    if healthReadable and maxReadable then
+        health = math.min(health, healthMax)
+    end
 
     button.states.health = health
     button.states.healthMax = healthMax
     button.states.totalAbsorbs = UnitGetTotalAbsorbs(unit)
 
-    if healthMax == 0 then
+    if not maxReadable or healthMax == 0 then
+        button.states.healthPercent = 0
+    elseif not healthReadable then
         button.states.healthPercent = 0
     else
         button.states.healthPercent = health / healthMax
     end
 
     button.states.wasDead = button.states.isDead
-    button.states.isDead = health == 0
+    if healthReadable then
+        button.states.isDead = health == 0
+    else
+        button.states.isDead = UnitIsDeadOrGhost(unit)
+    end
     if button.states.wasDead ~= button.states.isDead then
         --UnitButton_UpdateStatusText(self)
         --I.UpdateStatusIcon_Resurrection(self)
@@ -123,7 +190,7 @@ local function UpdateUnitHealthState(button)
     button.states.wasDeadOrGhost = button.states.isDeadOrGhost
     button.states.isDeadOrGhost = UnitIsDeadOrGhost(unit)
     if button.states.wasDeadOrGhost ~= button.states.isDeadOrGhost then
-        --I.UpdateStatusIcon_Resurrection(self        U:UnitFrame_UpdateHealthColor(self)
+        U:UnitFrame_UpdateHealthColor(button)
     end
 end
 
@@ -133,10 +200,12 @@ local function UpdateHealth(button)
     UpdateUnitHealthState(button)
     local healthPercent = button.states.healthPercent
 
-    if CellDB["appearance"]["barAnimation"] == "Smooth" then
+    if UseSmoothHealthBar(button) then
         button.widgets.healthBar:SetSmoothedValue(button.states.health)
     else
-        button.widgets.healthBar:SetValue(button.states.health)
+        local bar = button.widgets.healthBar
+        local set = bar._cufNativeSetValue or bar.SetValue
+        set(bar, button.states.health)
     end
 
     if Cell.vars.useThresholdColor or Cell.vars.useFullColor or Cell.vars.useDeathColor then
@@ -157,10 +226,12 @@ local function UpdateHealthMax(button)
     if not button:IsVisible() then return end
     UpdateUnitHealthState(button)
 
-    if CellDB["appearance"]["barAnimation"] == "Smooth" then
+    if UseSmoothHealthBar(button) then
         button.widgets.healthBar:SetMinMaxSmoothedValue(0, button.states.healthMax)
     else
-        button.widgets.healthBar:SetMinMaxValues(0, button.states.healthMax)
+        local bar = button.widgets.healthBar
+        local setMinMax = bar._cufNativeSetMinMaxValues or bar.SetMinMaxValues
+        setMinMax(bar, 0, button.states.healthMax)
     end
 
     if Cell.vars.useThresholdColor or Cell.vars.useFullColor or Cell.vars.useDeathColor then
@@ -251,8 +322,13 @@ function W:CreateHealthBar(button)
     P.Point(healthBar, "TOPLEFT", button, "TOPLEFT", 1, -1)
     P.Point(healthBar, "BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1)
 
-    -- smooth
+    -- smooth (native SetValue saved — mixin must not drive bars on Midnight)
+    healthBar._cufNativeSetValue = healthBar.SetValue
+    healthBar._cufNativeSetMinMaxValues = healthBar.SetMinMaxValues
     Mixin(healthBar, SmoothStatusBarMixin)
+    if Cell.isMidnight and healthBar.ResetSmoothedValue then
+        healthBar:ResetSmoothedValue()
+    end
 
     local healthBarLoss = healthBar:CreateTexture(button:GetName() .. "_HealthBarLoss", "ARTWORK", nil, -7)
     button.widgets.healthBarLoss = healthBarLoss

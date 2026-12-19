@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "../Cell"
+		},
+		{
+			"path": "../!Cell"
+		},
+		{
+			"path": "."
+		}
+	],
+	"settings": {}
+}

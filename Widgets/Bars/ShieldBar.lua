@@ -80,22 +80,27 @@ local function Update(button)
         shieldBar.overshieldGlowReverse:Hide()
     end
 
-    -- Preview
+    -- Preview (menu): avoid UnitHealth — may be secret on Midnight 12.0+
     if shieldBar._isSelected then
         shieldBar:Show()
-
-        local healthPercent = UnitHealth(unit) / UnitHealthMax(unit)
-
-        shieldBar:SetValue(0.4, healthPercent)
+        shieldBar:SetValue(0.4, 0.5)
         return
     end
 
     local totalAbsorbs = UnitGetTotalAbsorbs(unit)
+    local maxH = UnitHealthMax(unit)
+    local cur = UnitHealth(unit)
+    if not F.IsValueNonSecret(totalAbsorbs) or not F.IsValueNonSecret(maxH)
+        or not F.IsValueNonSecret(cur) then
+        shieldBar:Hide()
+        return
+    end
+
     if totalAbsorbs > 0 then
         shieldBar:Show()
 
-        local shieldPercent = totalAbsorbs / UnitHealthMax(unit)
-        local healthPercent = UnitHealth(unit) / UnitHealthMax(unit)
+        local shieldPercent = totalAbsorbs / maxH
+        local healthPercent = cur / maxH
 
         shieldBar:SetValue(shieldPercent, healthPercent)
         return

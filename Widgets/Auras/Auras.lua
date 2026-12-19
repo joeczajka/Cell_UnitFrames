@@ -233,6 +233,10 @@ end
 
 -- We need to override this so we can format the duration for really long auras
 local function Icon_OnUpdate(frame, elapsed)
+    if Cell.isMidnight and (not F.IsValueNonSecret(frame._duration) or not F.IsValueNonSecret(frame._start)) then
+        frame.duration:SetText("")
+        return
+    end
     frame._remain = frame._duration - (GetTime() - frame._start)
     if frame._remain < 0 then frame._remain = 0 end
 
@@ -366,37 +370,73 @@ hooksecurefunc(F, "GetDebuffList", function(instanceName)
     CELL_RAID_DEBUFFS = GetDebuffList(instanceName)
 end)
 
+--- Midnight: AuraData booleans (`isHarmful`, `isBossAura`, …) may be secret — never `if aura.x` on them.
+---@param v any
+---@return boolean
+local function AuraDataBool(v)
+    local ok, r = pcall(function()
+        return v and true or false
+    end)
+    return ok and r or false
+end
+
+--- For border dispel coloring: debuff widget auras are harmful even if `isHarmful` is unreadable.
+---@param icons CellAuraIcons
+---@param auraData AuraData
+---@return boolean
+local function AuraHarmfulForDispelType(icons, auraData)
+    local ok, r = pcall(function()
+        return auraData.isHarmful and true or false
+    end)
+    if ok then return r end
+    return icons.id == "debuffs"
+end
+
 ---@param icon CellAuraIcons
 ---@param auraData AuraData
 ---@return boolean show
 local function CheckFilter(icon, auraData)
     --TODO: Filter prio?
     local spellId = auraData.spellId
+    local spellIdOk = F.IsValueNonSecret(spellId)
 
     -- Cell Raid Debuffs
-    if icon.cellRaidDebuffs and CELL_RAID_DEBUFFS[spellId] or CELL_RAID_DEBUFFS[auraData.name] then return true end
+    if icon.cellRaidDebuffs then
+        local byId = spellIdOk and CELL_RAID_DEBUFFS[spellId]
+        local byName = auraData.name and not F.IsSecretValue(auraData.name) and CELL_RAID_DEBUFFS[auraData.name]
+        if byId or byName then return true end
+    end
 
     -- Blacklist / Whitelist Check
-    if icon.useBlacklist and icon.blacklist[spellId] then return false end
-    if icon.useWhitelist and not icon.whitelist[spellId] then return false end
+    if icon.useBlacklist and spellIdOk and icon.blacklist[spellId] then return false end
+    if icon.useWhitelist and spellIdOk and not icon.whitelist[spellId] then return false end
 
-    -- Duration Check
+    -- Duration Check (Midnight: duration may be secret)
     local duration = auraData.duration
-    if icon.hideNoDuration and duration == 0 then return false end
-    if icon.minDuration and duration < icon.minDuration then return false end
-    if icon.maxDuration and duration > icon.maxDuration then return false end
+    local durOk = F.IsValueNonSecret(duration)
+    if icon.hideNoDuration and durOk and duration == 0 then return false end
+    if icon.minDuration and durOk and duration < icon.minDuration then return false end
+    if icon.maxDuration and durOk and duration > icon.maxDuration then return false end
 
-    if icon.dispellable and auraData.isDispellable then return true end
+    if icon.dispellable and AuraDataBool(auraData.isDispellable) then return true end
 
-    -- Personal / Non-Personal Check
-    if icon.nonPersonal and auraData.sourceUnit ~= "player" then return true end
-    if icon.personal and auraData.sourceUnit == "player" then return true end
+    -- Personal / Non-Personal Check (Midnight: sourceUnit token may be secret)
+    local src = auraData.sourceUnit
+    local srcCmp = src == nil or not F.IsSecretValue(src)
+    if icon.nonPersonal and srcCmp and src ~= "player" then return true end
+    if icon.personal and srcCmp and src == "player" then return true end
+
+    -- Midnight: on hostile target `sourceUnit` is often secret — we cannot test src == "player".
+    -- Default layout enables both personal + nonPersonal (= "show from any source"); allow those auras.
+    if Cell.isMidnight and icon.personal and icon.nonPersonal and not srcCmp then
+        return true
+    end
 
     -- Source Unit Check
-    if icon.boss and auraData.isBossAura then return true end
-    if icon.raid and auraData.isRaid then return true end
-    if icon.castByPlayers and auraData.isFromPlayerOrPlayerPet then return true end
-    if icon.castByNPC and auraData.sourceUnit == "npc" then return true end
+    if icon.boss and AuraDataBool(auraData.isBossAura) then return true end
+    if icon.raid and AuraDataBool(auraData.isRaid) then return true end
+    if icon.castByPlayers and AuraDataBool(auraData.isFromPlayerOrPlayerPet) then return true end
+    if icon.castByNPC and srcCmp and src == "npc" then return true end
 
     return false
 end
@@ -411,14 +451,26 @@ local function HandleAura(auraData, icon)
     local expirationTime = auraData.expirationTime or 0
 
     if Cell.vars.iconAnimation == "duration" then
-        local timeIncreased = icon._auraCache[auraInstanceID] and
-            (expirationTime - icon._auraCache[auraInstanceID]["expirationTime"] >= 0.5) or false
-        local countIncreased = icon._auraCache[auraInstanceID] and
-            (count > icon._auraCache[auraInstanceID]["applications"]) or false
+        local prev = icon._auraCache[auraInstanceID]
+        local timeIncreased = false
+        local countIncreased = false
+        if prev then
+            local pExp, pApp = prev["expirationTime"], prev["applications"]
+            if F.IsValueNonSecret(expirationTime) and F.IsValueNonSecret(pExp) then
+                timeIncreased = (expirationTime - pExp >= 0.5)
+            end
+            if F.IsValueNonSecret(count) and F.IsValueNonSecret(pApp) then
+                countIncreased = (count > pApp)
+            end
+        end
         auraData.refreshing = timeIncreased or countIncreased
     elseif Cell.vars.iconAnimation == "stack" then
-        auraData.refreshing = icon._auraCache[auraInstanceID] and
-            (count > icon._auraCache[auraInstanceID]["applications"]) or false
+        local prev = icon._auraCache[auraInstanceID]
+        local countIncreased = false
+        if prev and F.IsValueNonSecret(count) and F.IsValueNonSecret(prev["applications"]) then
+            countIncreased = (count > prev["applications"])
+        end
+        auraData.refreshing = countIncreased
     end
 
     icon._auraCache[auraInstanceID] = auraData
@@ -532,8 +584,10 @@ local function UpdateAuraIcons(icons)
         if not aData or not bData then return false end
 
         if icons.useWhitelist and icons.whiteListPriority then
-            local aIdx = icons.whitelist[aData.spellId]
-            local bIdx = icons.whitelist[bData.spellId]
+            local aSidOk = F.IsValueNonSecret(aData.spellId)
+            local bSidOk = F.IsValueNonSecret(bData.spellId)
+            local aIdx = aSidOk and icons.whitelist[aData.spellId]
+            local bIdx = bSidOk and icons.whitelist[bData.spellId]
 
             if aIdx or bIdx then
                 if not aIdx and bIdx then return false end
@@ -542,7 +596,11 @@ local function UpdateAuraIcons(icons)
             end
         end
 
-        return aData.expirationTime > bData.expirationTime
+        local expA, expB = aData.expirationTime, bData.expirationTime
+        if F.IsValueNonSecret(expA) and F.IsValueNonSecret(expB) then
+            return expA > expB
+        end
+        return false
     end)
 
     -- Update icons
@@ -551,12 +609,26 @@ local function UpdateAuraIcons(icons)
         if not auraInstanceID then break end
 
         local auraData = icons._auraCache[auraInstanceID]
-        local dispelType = auraData.isHarmful and (auraData.dispelName or "") or nil
+        local dispelType
+        if AuraHarmfulForDispelType(icons, auraData) then
+            local dn = auraData.dispelName
+            dispelType = (F.IsValueNonSecret(dn) and dn) or ""
+        else
+            dispelType = nil
+        end
 
         icons._auraCount = icons._auraCount + 1
+        local expT = auraData.expirationTime or 0
+        local dur = auraData.duration
+        local startTime = 0
+        local cooldownDur = 0
+        if F.IsValueNonSecret(expT) and F.IsValueNonSecret(dur) then
+            startTime = expT - dur
+            cooldownDur = dur
+        end
         icons[icons._auraCount]:SetCooldown(
-            (auraData.expirationTime or 0) - auraData.duration,
-            auraData.duration,
+            startTime,
+            cooldownDur,
             dispelType,
             auraData.icon,
             auraData.applications,
@@ -718,7 +790,13 @@ function W:CreateAuraIcons(button, type)
 
         -- Hook SetCooldown so we can show custom formatting
         hooksecurefunc(icon, "SetCooldown", function(frame, start, duration, ...)
-            if duration == 0 then return end
+            local durOk = F.IsValueNonSecret(duration)
+            if durOk and duration == 0 then return end
+            if not durOk then
+                frame.duration:Hide()
+                frame:SetScript("OnUpdate", nil)
+                return
+            end
 
             if not frame._showDuration then
                 frame.duration:Hide()
@@ -734,6 +812,11 @@ function W:CreateAuraIcons(button, type)
             end
 
             if frame._showDuration then
+                if not F.IsValueNonSecret(start) then
+                    frame.duration:Hide()
+                    frame:SetScript("OnUpdate", nil)
+                    return
+                end
                 frame._start = start
                 frame._duration = duration
                 frame._elapsed = 0.1 -- update immediately

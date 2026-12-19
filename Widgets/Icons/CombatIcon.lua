@@ -12,6 +12,7 @@ local Handler = CUF.Handler
 local Builder = CUF.Builder
 local menu = CUF.Menu
 local const = CUF.constants
+local Util = CUF.Util
 
 -------------------------------------------------
 -- MARK: AddWidget
@@ -46,7 +47,7 @@ local function Update(button, event)
 
     if combatIcon.enabled
         and (event == "PLAYER_REGEN_DISABLED"
-            or UnitAffectingCombat(unit)
+            or Util.SafeUnitAffectingCombat(unit)
             or combatIcon._isSelected) then
         combatIcon:Show()
     else

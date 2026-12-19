@@ -2,7 +2,7 @@
 local CUF = select(2, ...)
 _G.CUF = CUF
 
-CUF.version = 24
+CUF.version = 72
 
 CUF.Cell = Cell
 

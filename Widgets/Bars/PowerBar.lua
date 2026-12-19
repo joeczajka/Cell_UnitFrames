@@ -12,6 +12,7 @@ local W = CUF.widgets
 local U = CUF.uFuncs
 
 local P = CUF.PixelPerfect
+local Util = CUF.Util
 local const = CUF.constants
 local menu = CUF.Menu
 local DB = CUF.DB
@@ -150,26 +151,9 @@ end
 local function PowerFilterCheck(self)
     local owner = self._owner
     local guid = owner.states.guid or UnitGUID(owner.states.unit)
-    if not guid then return end
+    if not guid and not Cell.isMidnight then return end
 
-    local class, role
-    if owner.states.inVehicle then
-        class = "VEHICLE"
-    elseif F.IsPlayer(guid) then
-        class = UnitClassBase(owner.states.unit)
-        role = GetRole(owner)
-    elseif F.IsPet(guid) then
-        class = "PET"
-    elseif F.IsNPC(guid) then
-        if UnitInPartyIsAI(owner.states.unit) then
-            class = UnitClassBase(owner.states.unit)
-            role = GetRole(owner)
-        else
-            class = "NPC"
-        end
-    elseif F.IsVehicle(guid) then
-        class = "VEHICLE"
-    end
+    local class, role = Util.GetPowerFilterClassAndRole(owner, GetRole)
 
     if not Cell.vars.currentLayoutTable then return end
 
@@ -209,7 +193,7 @@ local function UpdateVisibility(self)
         end
     end
 
-    if self.hideOutOfCombat and not UnitAffectingCombat(self._owner.states.unit) then
+    if self.hideOutOfCombat and not Util.SafeUnitAffectingCombat(self._owner.states.unit) then
         self:HidePowerBar()
         return
     end
@@ -221,6 +205,28 @@ end
 -- MARK: Power
 -------------------------------------------------
 
+---@param power number?
+---@param powerMax number?
+local function UseSmoothPowerBar(power, powerMax)
+    if Cell.isMidnight then
+        return false
+    end
+    if CellDB["appearance"]["barAnimation"] ~= "Smooth" then
+        return false
+    end
+    return Util.IsSafeNumber(power) and Util.IsSafeNumber(powerMax)
+end
+
+local function PowerBarSetValue(powerBar, power)
+    local set = powerBar._cufNativeSetValue or powerBar.SetValue
+    set(powerBar, power)
+end
+
+local function PowerBarSetMinMax(powerBar, min, max)
+    local setMinMax = powerBar._cufNativeSetMinMaxValues or powerBar.SetMinMaxValues
+    setMinMax(powerBar, min, max)
+end
+
 ---@param button CUFUnitButton
 ---@param event "UNIT_POWER_FREQUENT"?
 ---@param unit UnitToken?
@@ -230,16 +236,29 @@ local function UpdatePower(button, event, unit, powerType)
     local powerBar = button.widgets.powerBar
 
     local power = UnitPower(unit)
+    local powerMax = powerBar.max
 
-    if powerBar.hideIfEmpty and power == 0 then
+    if Cell.isMidnight and not F.IsValueNonSecret(power) then
+        if powerBar.active then
+            if UseSmoothPowerBar(power, powerMax) then
+                powerBar:SetSmoothedValue(power)
+            else
+                PowerBarSetValue(powerBar, power)
+            end
+            powerBar:Show()
+        end
+        return
+    end
+
+    if powerBar.hideIfEmpty and F.IsValueNonSecret(power) and power == 0 then
         powerBar:Hide()
-    elseif powerBar.hideIfFull and power == powerBar.max then
+    elseif powerBar.hideIfFull and F.IsValueNonSecret(power) and F.IsValueNonSecret(powerBar.max) and power == powerBar.max then
         powerBar:Hide()
     elseif powerBar.active then
-        if CellDB["appearance"]["barAnimation"] == "Smooth" then
+        if UseSmoothPowerBar(power, powerMax) then
             powerBar:SetSmoothedValue(power)
         else
-            powerBar:SetValue(power)
+            PowerBarSetValue(powerBar, power)
         end
 
         powerBar:Show()
@@ -255,13 +274,14 @@ local function UpdatePowerMax(button, event, unit, powerType)
     local powerBar = button.widgets.powerBar
 
     local powerMax = UnitPowerMax(unit)
-    if powerMax < 0 then powerMax = 0 end
+    if F.IsValueNonSecret(powerMax) and powerMax < 0 then powerMax = 0 end
     powerBar.max = powerMax
 
-    if CellDB["appearance"]["barAnimation"] == "Smooth" then
+    local power = UnitPower(unit)
+    if UseSmoothPowerBar(power, powerMax) then
         powerBar:SetMinMaxSmoothedValue(0, powerMax)
     else
-        powerBar:SetMinMaxValues(0, powerMax)
+        PowerBarSetMinMax(powerBar, 0, powerMax)
     end
 
     powerBar.UpdatePower(button)
@@ -277,7 +297,14 @@ local function UpdatePowerType(button)
 
     local r, g, b, lossR, lossG, lossB
 
-    if not UnitIsConnected(unit) then
+    local disconnected
+    if Cell.isMidnight then
+        local ok, v = pcall(UnitIsConnected, unit)
+        disconnected = ok and not Util.ApiBoolToLuaBool(v)
+    else
+        disconnected = not UnitIsConnected(unit)
+    end
+    if disconnected then
         r, g, b = 0.4, 0.4, 0.4
         lossR, lossG, lossB = 0.4, 0.4, 0.4
     else
@@ -347,7 +374,7 @@ local function Enable(self)
     self.Update(self._owner)
 
     self._owner:AddEventListener("UNIT_DISPLAYPOWER", self.Update)
-    if F.IsPlayer(UnitGUID(self._owner.states.unit)) then
+    if Util.UnitIsPlayerForSpecEvents(self._owner.states.unit) then
         self._owner:AddEventListener("PLAYER_SPECIALIZATION_CHANGED", self.Update)
     end
 
@@ -405,16 +432,16 @@ end
 local function SetOrientationStyle(self, orientation)
     if orientation == const.GROWTH_ORIENTATION.LEFT_TO_RIGHT then
         self:SetOrientation("HORIZONTAL")
-        self:SetFillStyle("STANDARD")
+        Util.StatusBarSetFillStyle(self, false)
     elseif orientation == const.GROWTH_ORIENTATION.RIGHT_TO_LEFT then
         self:SetOrientation("HORIZONTAL")
-        self:SetFillStyle("REVERSE")
+        Util.StatusBarSetFillStyle(self, true)
     elseif orientation == const.GROWTH_ORIENTATION.BOTTOM_TO_TOP then
         self:SetOrientation("VERTICAL")
-        self:SetFillStyle("STANDARD")
+        Util.StatusBarSetFillStyle(self, false)
     elseif orientation == const.GROWTH_ORIENTATION.TOP_TO_BOTTOM then
         self:SetOrientation("VERTICAL")
-        self:SetFillStyle("REVERSE")
+        Util.StatusBarSetFillStyle(self, true)
     end
 end
 
@@ -472,7 +499,12 @@ function W:CreatePowerBar(button)
     powerBar:SetStatusBarTexture(Cell.vars.texture)
     powerBar:GetStatusBarTexture():SetDrawLayer("ARTWORK", -7)
 
+    powerBar._cufNativeSetValue = powerBar.SetValue
+    powerBar._cufNativeSetMinMaxValues = powerBar.SetMinMaxValues
     Mixin(powerBar, SmoothStatusBarMixin)
+    if Cell.isMidnight and powerBar.ResetSmoothedValue then
+        powerBar:ResetSmoothedValue()
+    end
 
     powerBar.bg = powerBar:CreateTexture(nil, "ARTWORK", nil, -1)
     powerBar.bg:SetTexture(CUF.constants.Textures.SOLID)

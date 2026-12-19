@@ -93,7 +93,6 @@ local function CreatePositioningPopup()
     ---@type CellCheckButton
     local anchorToParentCB = Cell.CreateCheckButton(parentAnchorFrame, "", function(checked)
         CUF.DB.CurrentLayoutTable()[positioningPopup.unit].anchorToParent = checked
-        U:UpdateUnitButtonPosition("target", CUF.unitButtons.target)
         CUF:Fire("UpdateLayout", nil, "position", positioningPopup.unit)
 
         positioningPopup.pointDropdown:SetEnabled(checked)
@@ -660,24 +659,23 @@ local function ShowOverlays()
                     overlay.fadeOut:Stop()
                 end
             end
-            return
-        end
+        else
+            local overlay = overlays[unit] or CreateOverlayBox(CUF.unitButtons[unit], unit)
 
-        local overlay = overlays[unit] or CreateOverlayBox(CUF.unitButtons[unit], unit)
+            if unit == "player" then
+                CUF.HelpTips:Show(overlay, {
+                    text = L.HelpTip_EditModeOverlay,
+                    dbKey = "editModeOverlay",
+                    buttonStyle = HelpTip.ButtonStyle.GotIt,
+                    alignment = HelpTip.Alignment.Center,
+                    targetPoint = HelpTip.Point.TopEdgeCenter,
+                })
+            end
 
-        if unit == "player" then
-            CUF.HelpTips:Show(overlay, {
-                text = L.HelpTip_EditModeOverlay,
-                dbKey = "editModeOverlay",
-                buttonStyle = HelpTip.ButtonStyle.GotIt,
-                alignment = HelpTip.Alignment.Center,
-                targetPoint = HelpTip.Point.TopEdgeCenter,
-            })
-        end
-
-        overlay.fadeIn:Play()
-        if overlay.fadeOut:IsPlaying() then
-            overlay.fadeOut:Stop()
+            overlay.fadeIn:Play()
+            if overlay.fadeOut:IsPlaying() then
+                overlay.fadeOut:Stop()
+            end
         end
     end
 end

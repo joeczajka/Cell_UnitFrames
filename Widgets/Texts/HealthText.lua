@@ -15,6 +15,7 @@ local menu = CUF.Menu
 local const = CUF.constants
 local DB = CUF.DB
 local L = CUF.L
+local Util = CUF.Util
 
 local UnitHealth = UnitHealth
 local UnitHealthMax = UnitHealthMax
@@ -140,6 +141,76 @@ local function GetHealthInfo(unit, absorbs, healAbsorbs)
     local totalAbsorbs = absorbs and UnitGetTotalAbsorbs(unit) or 0
     local healAborbs = healAbsorbs and UnitGetTotalHealAbsorbs(unit) or 0
     return health, healthMax, totalAbsorbs, healAborbs
+end
+
+--- Midnight: Lua cannot do %, K/M rounding, or sums on secret values. Use AbbreviateNumbers (secret-safe)
+--- and string layouts that mirror each menu format as closely as possible.
+---@param self HealthTextWidget
+---@param totalAbsorbs number
+---@param healAbsorbs number
+---@return boolean
+local function TryMidnightSecretHealthText(self, health, healthMax, totalAbsorbs, healAbsorbs)
+    if not Cell.isMidnight or not self.text then
+        return false
+    end
+    local fs = self.text
+    local fmt = self._healthDisplayFormat or const.HealthTextFormat.PERCENTAGE
+
+    local H = Util.SecretAbbrevNumber(health)
+    local M = Util.SecretAbbrevNumber(healthMax)
+    local abOk = totalAbsorbs and F.IsValueNonSecret(totalAbsorbs) and totalAbsorbs > 0
+    local A = abOk and Util.SecretAbbrevNumber(totalAbsorbs) or nil
+
+    local function set(s)
+        return select(1, pcall(fs.SetText, fs, s))
+    end
+
+    if fmt == const.HealthTextFormat.PERCENTAGE then
+        local unit = self._owner.states.displayedUnit
+        local pct = unit and Util.FormatMidnightHealthPercent(unit, true, false, self._owner)
+        if pct then
+            return set(pct)
+        end
+        return set(H .. " / " .. M)
+    elseif fmt == const.HealthTextFormat.PERCENTAGE_DEFICIT then
+        local unit = self._owner.states.displayedUnit
+        local pct = unit and Util.FormatMidnightHealthPercent(unit, true, true, self._owner)
+        if pct then
+            return set(pct)
+        end
+        return set(H .. " / " .. M)
+    elseif fmt == const.HealthTextFormat.NUMBER or fmt == const.HealthTextFormat.NUMBER_SHORT then
+        return set(H)
+    elseif fmt == const.HealthTextFormat.PERCENTAGE_ABSORBS or fmt == const.HealthTextFormat.NUMBER_ABSORBS_SHORT then
+        if A then
+            return set(H .. " / " .. M .. " +" .. A)
+        end
+        return set(H .. " / " .. M)
+    elseif fmt == const.HealthTextFormat.PERCENTAGE_ABSORBS_MERGED
+        or fmt == const.HealthTextFormat.NUMBER_ABSORBS_MERGED_SHORT then
+        if A then
+            return set(H .. " / " .. M .. " +" .. A)
+        end
+        return set(H .. " / " .. M)
+    elseif fmt == const.HealthTextFormat.PERCENTAGE_DEFICIT
+        or fmt == const.HealthTextFormat.NUMBER_DEFICIT
+        or fmt == const.HealthTextFormat.NUMBER_DEFICIT_SHORT then
+        return set(H .. " / " .. M)
+    elseif fmt == const.HealthTextFormat.CURRENT_SHORT_PERCENTAGE then
+        return set(H .. " | " .. H .. "/" .. M)
+    elseif fmt == const.HealthTextFormat.ABSORBS_ONLY or fmt == const.HealthTextFormat.ABSORBS_ONLY_SHORT then
+        if A then
+            return set(A)
+        end
+        return set("")
+    elseif fmt == const.HealthTextFormat.ABSORBS_ONLY_PERCENTAGE then
+        if A then
+            return set(A .. " / " .. M)
+        end
+        return set("")
+    end
+
+    return set(H .. " / " .. M)
 end
 
 ---@param self HealthTextWidget
@@ -307,6 +378,7 @@ end
 ---@param self HealthTextWidget
 ---@param format HealthTextFormat
 local function HealthText_SetFormat(self, format)
+    self._healthDisplayFormat = format
     if format == const.HealthTextFormat.PERCENTAGE then
         self._showingAbsorbs = false
         self.SetValue = SetHealth_Percentage
@@ -385,6 +457,7 @@ function W:CreateHealthText(button, custom)
     healthText.hideIfFull = false
     healthText.hideIfEmpty = false
     healthText.showDeadStatus = false
+    healthText._healthDisplayFormat = const.HealthTextFormat.PERCENTAGE
 
     healthText.SetFormat = HealthText_SetFormat
     healthText.SetTextFormat = HealthText_SetTextFormat
@@ -400,11 +473,50 @@ function W:CreateHealthText(button, custom)
         if not self.enabled then return end
 
         local unit = self._owner.states.displayedUnit
+        if not unit then return end
+
+        if self._healthDisplayFormat == const.HealthTextFormat.CUSTOM then
+            if UnitIsDeadOrGhost(unit) then
+                self:Hide()
+                return
+            end
+            local ok = pcall(function()
+                self:SetValue()
+            end)
+            if ok then
+                self:Show()
+            else
+                self:Hide()
+            end
+            return
+        end
+
         local health, healthMax, totalAbsorbs, healAbsorbs = GetHealthInfo(unit,
             self._showingAbsorbs,
             self._showingHealAbsorbs)
 
-        if healthMax == 0 then return end
+        if F.IsValueNonSecret(healthMax) and healthMax == 0 then
+            self:Hide()
+            return
+        end
+
+        local secretHP = Cell.isMidnight and (not F.IsValueNonSecret(health) or not F.IsValueNonSecret(healthMax))
+        if secretHP then
+            Util.RefreshUnitHealthCalculator(unit, self._owner.widgets.healthCalculator)
+            if TryMidnightSecretHealthText(self, health, healthMax, totalAbsorbs, healAbsorbs) then
+                self:Show()
+            else
+                self:Hide()
+            end
+            return
+        end
+
+        if self._showingAbsorbs and not F.IsValueNonSecret(totalAbsorbs) then
+            totalAbsorbs = 0
+        end
+        if self._showingHealAbsorbs and not F.IsValueNonSecret(healAbsorbs) then
+            healAbsorbs = 0
+        end
 
         if self.hideIfFull and health == healthMax then
             self:Hide()

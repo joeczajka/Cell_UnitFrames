@@ -52,17 +52,25 @@ local function Update(button, event, ...)
     -- We use that instead
     if event == "PLAYER_LEVEL_UP" then
         local newLevel = ...
-        if newLevel and newLevel > level then
+        if newLevel and (not Cell.isMidnight or F.IsValueNonSecret(level)) and newLevel > level then
             level = newLevel
         end
     elseif event == "PLAYER_LEVEL_CHANGED" then
         local _, newLevel = ...
-        if newLevel and newLevel > level then
+        if newLevel and (not Cell.isMidnight or F.IsValueNonSecret(level)) and newLevel > level then
             level = newLevel
         end
     end
 
-    level = tostring(UnitLevel(unit))
+    local levelNum = UnitLevel(unit)
+    if Cell.isMidnight and not F.IsValueNonSecret(levelNum) then
+        local ok, s = pcall(tostring, levelNum)
+        levelText:SetText(ok and s or "??")
+        levelText:UpdateTextColor()
+        return
+    end
+
+    level = tostring(levelNum)
     if level == "-1" then
         level = "??"
     end

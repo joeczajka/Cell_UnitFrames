@@ -72,7 +72,7 @@ local function CreateColorPicker(which, colorName, colorTable, parent)
     cp.onChange = function(r, g, b, a)
         DB.SetColor(which, colorName, { r, g, b, a })
         if which == "castBar" or which == "shieldBar" or which == "healAbsorb" or which == "highlight"
-            or which == "healPrediction" then
+            or which == "healPrediction" or which == "combatText" then
             CUF:Fire("UpdateWidget", DB.GetMasterLayout(), nil, which, const.OPTION_KIND.COLOR)
         elseif which == "essence"
             or which == "classResources"
@@ -152,6 +152,7 @@ local function CreateSlider(which, colorName, colorTable, parent, percent)
     end, nil, percent)
     slider.id = colorName
     slider.type = "slider"
+    slider.percent = percent
 
     local val = colorTable[colorName] * (percent and 100 or 1) --[[@as number]]
     slider:SetValue(val)
@@ -201,7 +202,7 @@ function ColorTab:UpdateColors()
             dropdown:SetSelected(Util.textureToName[colorTable[dropdown.id]], colorTable[dropdown.id])
         end
         for _, slider in pairs(section.sliders) do
-            slider:SetValue(colorTable[slider.id])
+            slider:SetValue(colorTable[slider.id] * (slider.percent and 100 or 1))
         end
     end
 end

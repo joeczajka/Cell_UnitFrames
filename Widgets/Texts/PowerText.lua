@@ -92,26 +92,9 @@ end
 local function PowerFilterCheck(self)
     local owner = self._owner
     local guid = owner.states.guid or UnitGUID(owner.states.unit)
-    if not guid then return end
+    if not guid and not Cell.isMidnight then return end
 
-    local class, role
-    if owner.states.inVehicle then
-        class = "VEHICLE"
-    elseif F.IsPlayer(guid) then
-        class = UnitClassBase(owner.states.unit)
-        role = GetRole(owner)
-    elseif F.IsPet(guid) then
-        class = "PET"
-    elseif F.IsNPC(guid) then
-        if UnitInPartyIsAI(owner.states.unit) then
-            class = UnitClassBase(owner.states.unit)
-            role = GetRole(owner)
-        else
-            class = "NPC"
-        end
-    elseif F.IsVehicle(guid) then
-        class = "VEHICLE"
-    end
+    local class, role = Util.GetPowerFilterClassAndRole(owner, GetRole)
 
     if not Cell.vars.currentLayoutTable then return end
 
@@ -201,7 +184,7 @@ local function Enable(self)
     self.unitLess = self._owner.states.unit == CUF.constants.UNIT.TARGET_TARGET
 
     self._owner:AddEventListener("UNIT_DISPLAYPOWER", Update, self.unitLess)
-    if F.IsPlayer(UnitGUID(self._owner.states.unit)) then
+    if Util.UnitIsPlayerForSpecEvents(self._owner.states.unit) then
         self._owner:AddEventListener("PLAYER_SPECIALIZATION_CHANGED", self.Update)
     end
 
@@ -217,6 +200,36 @@ local function Disable(self)
 end
 
 -------------------------------------------------
+-- MARK: Midnight secret power text
+-------------------------------------------------
+
+---@param self PowerTextWidget
+---@param power number
+---@param powerMax number
+---@return boolean
+local function TryMidnightSecretPowerText(self, power, powerMax)
+    if not Cell.isMidnight or not self.text then
+        return false
+    end
+    local fs = self.text
+    local fmt = self._powerDisplayFormat or const.PowerTextFormat.PERCENTAGE
+    local P = Util.SecretAbbrevNumber(power)
+    local PM = Util.SecretAbbrevNumber(powerMax)
+    if fmt == const.PowerTextFormat.NUMBER or fmt == const.PowerTextFormat.NUMBER_SHORT then
+        return select(1, pcall(fs.SetText, fs, P))
+    end
+    if fmt == const.PowerTextFormat.PERCENTAGE then
+        local unit = self._owner.states.displayedUnit or self._owner.states.unit
+        local pct = unit and Util.FormatMidnightPowerPercent(unit, true)
+        if pct then
+            return select(1, pcall(fs.SetText, fs, pct))
+        end
+        return select(1, pcall(fs.SetText, fs, P .. " / " .. PM))
+    end
+    return select(1, pcall(fs.SetText, fs, P .. " / " .. PM))
+end
+
+-------------------------------------------------
 -- MARK: Format
 -------------------------------------------------
 
@@ -226,6 +239,14 @@ end
 ---@param current number
 ---@param max number
 local function SetPower_Percentage(self, current, max)
+    local unit = self._owner.states.displayedUnit or self._owner.states.unit
+    if Cell.isMidnight and unit then
+        local pct = Util.FormatMidnightPowerPercent(unit, true)
+        if pct then
+            self:SetText(pct)
+            return
+        end
+    end
     self:SetFormattedText("%d%%", current / max * 100)
 end
 
@@ -264,6 +285,7 @@ end
 ---@param self PowerTextWidget
 ---@param format PowerTextFormat
 local function PowerText_SetFormat(self, format)
+    self._powerDisplayFormat = format
     if format == const.PowerTextFormat.PERCENTAGE then
         self.SetValue = SetPower_Percentage
     elseif format == const.PowerTextFormat.NUMBER then
@@ -271,7 +293,7 @@ local function PowerText_SetFormat(self, format)
     elseif format == const.PowerTextFormat.NUMBER_SHORT then
         self.SetValue = SetPower_Number_Short
     elseif format == const.PowerTextFormat.CUSTOM then
-        self.SetValue = SetPower_Custom
+        SetPower_Custom(self)
     end
 end
 
@@ -289,7 +311,7 @@ end
 ---@param button CUFUnitButton
 function W:CreatePowerText(button)
     ---@class PowerTextWidget: TextWidget
-    local powerText = W.CreateBaseTextWidget(button, const.WIDGET_KIND.HEALTH_TEXT)
+    local powerText = W.CreateBaseTextWidget(button, const.WIDGET_KIND.POWER_TEXT)
     button.widgets.powerText = powerText
 
     powerText.textFormat = ""
@@ -297,6 +319,7 @@ function W:CreatePowerText(button)
     powerText.active = false
     powerText.unitLess = false
     powerText.powerFilter = false
+    powerText._powerDisplayFormat = const.PowerTextFormat.PERCENTAGE
 
     powerText.SetFormat = PowerText_SetFormat
     powerText.SetTextFormat = PowerText_SetTextFormat
@@ -312,6 +335,45 @@ function W:CreatePowerText(button)
         local powerMax = UnitPowerMax(unit)
         local power = UnitPower(unit)
 
+        if self._powerDisplayFormat == const.PowerTextFormat.CUSTOM then
+            if UnitIsDeadOrGhost(unit) then
+                self:Hide()
+                return
+            end
+            local ok = pcall(function()
+                self:SetValue(power, powerMax)
+            end)
+            if ok then
+                self:Show()
+            else
+                self:Hide()
+            end
+            return
+        end
+
+        if F.IsValueNonSecret(powerMax) and powerMax <= 0 then
+            self:Hide()
+            return
+        end
+
+        if not F.IsValueNonSecret(powerMax) then
+            if Cell.isMidnight and TryMidnightSecretPowerText(self, power, powerMax) then
+                self:Show()
+            else
+                self:Hide()
+            end
+            return
+        end
+
+        if not F.IsValueNonSecret(power) then
+            if Cell.isMidnight and TryMidnightSecretPowerText(self, power, powerMax) then
+                self:Show()
+            else
+                self:Hide()
+            end
+            return
+        end
+
         if UnitIsDeadOrGhost(unit) then
             self:Hide()
             return
@@ -322,12 +384,9 @@ function W:CreatePowerText(button)
             return
         end
 
-        if powerMax > 0 and power then
-            button.widgets.powerText:SetValue(power, powerMax)
-            button.widgets.powerText:Show()
-        else
-            button.widgets.powerText:Hide()
-        end
+        -- Use SetValue for all numeric power including 0 (truthiness check hid empty mana).
+        button.widgets.powerText:SetValue(power, powerMax)
+        button.widgets.powerText:Show()
     end
 
     powerText._SetPosition = powerText.SetPosition

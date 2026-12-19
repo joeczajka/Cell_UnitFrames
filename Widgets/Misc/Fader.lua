@@ -11,6 +11,7 @@ local W = CUF.widgets
 local DB = CUF.DB
 local Handler = CUF.Handler
 local const = CUF.constants
+local Util = CUF.Util
 
 -------------------------------------------------
 -- MARK: AddWidget
@@ -38,6 +39,84 @@ function W.FaderWidget(button, unit, setting, subSetting)
     end
     if not setting or setting == "unitTarget" then
         fader.unitTarget = layoutTable.unitTarget
+    end
+    if not setting or setting == "casting" then
+        fader.casting = layoutTable.casting
+    end
+    if not setting or setting == "vehicle" then
+        fader.vehicle = layoutTable.vehicle
+    end
+    if not setting or setting == "health" then
+        fader.health = layoutTable.health
+    end
+    if not setting or setting == "dead" then
+        fader.dead = layoutTable.dead
+    end
+    if not setting or setting == "offline" then
+        fader.offline = layoutTable.offline
+    end
+    if not setting or setting == "afk" then
+        fader.afk = layoutTable.afk
+    end
+    if not setting or setting == "dnd" then
+        fader.dnd = layoutTable.dnd
+    end
+    if not setting or setting == "resting" then
+        fader.resting = layoutTable.resting
+    end
+    if not setting or setting == "pvp" then
+        fader.pvp = layoutTable.pvp
+    end
+    if not setting or setting == "aggro" then
+        fader.aggro = layoutTable.aggro
+    end
+    if not setting or setting == "targetYou" then
+        fader.targetYou = layoutTable.targetYou
+    end
+    if not setting or setting == "absorb" then
+        fader.absorb = layoutTable.absorb
+    end
+    if not setting or setting == "stagger" then
+        fader.stagger = layoutTable.stagger
+    end
+    if not setting or setting == "charmed" then
+        fader.charmed = layoutTable.charmed
+    end
+    if not setting or setting == "feign" then
+        fader.feign = layoutTable.feign
+    end
+    if not setting or setting == "enemyPlayer" then
+        fader.enemyPlayer = layoutTable.enemyPlayer
+    end
+    if not setting or setting == "lowHealth" then
+        fader.lowHealth = layoutTable.lowHealth
+    end
+    if not setting or setting == "lowMana" then
+        fader.lowMana = layoutTable.lowMana
+    end
+    if not setting or setting == "friendlyPlayer" then
+        fader.friendlyPlayer = layoutTable.friendlyPlayer
+    end
+    if not setting or setting == "interruptible" then
+        fader.interruptible = layoutTable.interruptible
+    end
+    if not setting or setting == "insecure" then
+        fader.insecure = layoutTable.insecure
+    end
+    if not setting or setting == "stealth" then
+        fader.stealth = layoutTable.stealth
+    end
+    if not setting or setting == "mounted" then
+        fader.mounted = layoutTable.mounted
+    end
+    if not setting or setting == "lossControl" then
+        fader.lossControl = layoutTable.lossControl
+    end
+    if not setting or setting == "guildmate" then
+        fader.guildmate = layoutTable.guildmate
+    end
+    if not setting or setting == "otherParty" then
+        fader.otherParty = layoutTable.otherParty
     end
     if not setting or setting == "maxAlpha" or setting == "minAlpha" then
         fader.minAlpha = layoutTable.minAlpha
@@ -68,13 +147,29 @@ local DEFAULT_HARM_SPELLS = {
 ---@param self FaderWidget
 ---@param unit UnitToken
 local function RangeCheck(self, unit)
-    local inRange = F.IsInRange(unit)
+    -- Midnight: `F.IsInRange` / `UnitInRange` may throw or return secret booleans — never return a raw secret
+    -- into `ShouldFadeIn` (`x or hover` would boolean-test the secret).
+    local ok, inRange = pcall(F.IsInRange, unit)
+    if not ok then
+        return true
+    end
+    inRange = Util.ApiBoolToLuaBool(inRange)
 
     -- Hack to circumvent override issue with C_Spell.IsSpellInRange and override spells
-    if not inRange and UnitCanAttack("player", unit) then
+    local canAttack
+    if Cell.isMidnight then
+        local okAtk, atk = pcall(UnitCanAttack, "player", unit)
+        canAttack = okAtk and Util.ApiBoolToLuaBool(atk)
+    else
+        canAttack = UnitCanAttack("player", unit)
+    end
+    if not inRange and canAttack then
         local overrideSpell = DEFAULT_HARM_SPELLS[UnitClassBase("player")]
         if overrideSpell then
-            inRange = C_Spell.IsSpellInRange(overrideSpell, unit) or false
+            local okSpell, spellInRange = pcall(C_Spell.IsSpellInRange, overrideSpell, unit)
+            if okSpell then
+                inRange = Util.ApiBoolToLuaBool(spellInRange)
+            end
         end
     end
 
@@ -96,9 +191,35 @@ local function ShouldFadeIn(self, event, unit)
             (self.hover and IsFrameFocused(self._owner))
     end
 
-    return (self.combat and UnitAffectingCombat(unit)) or
-        (self.target and UnitExists("target")) or
-        (self.unitTarget and UnitExists(unit .. "target")) or
+    return (self.combat and Util.SafeUnitAffectingCombat(unit)) or
+        (self.casting and Util.SafeUnitCastingOrChanneling(unit)) or
+        (self.vehicle and Util.SafeUnitInVehicle(unit)) or
+        (self.health and Util.SafeUnitIsInjured(unit)) or
+        (self.dead and Util.SafeUnitIsDeadOrGhost(unit)) or
+        (self.offline and Util.SafeUnitIsPlayer(unit) and not Util.SafeUnitIsConnected(unit)) or
+        (self.afk and Util.SafeUnitIsAFK(unit)) or
+        (self.dnd and Util.SafeUnitIsDND(unit)) or
+        (self.resting and Util.SafeUnitIsResting(unit)) or
+        (self.pvp and (Util.SafeUnitIsPVP(unit) or Util.SafeUnitIsPVPFreeForAll(unit))) or
+        (self.aggro and Util.SafeUnitHasAggro(unit)) or
+        (self.targetYou and Util.SafeUnitIsTargetingPlayer(unit)) or
+        (self.absorb and Util.SafeUnitHasAbsorb(unit)) or
+        (self.stagger and Util.SafeUnitHasStagger(unit)) or
+        (self.charmed and Util.SafeUnitIsCharmed(unit)) or
+        (self.feign and Util.SafeUnitIsFeignDeath(unit)) or
+        (self.enemyPlayer and Util.SafeUnitIsEnemyPlayer(unit)) or
+        (self.lowHealth and Util.SafeUnitIsLowHealth(unit)) or
+        (self.lowMana and Util.SafeUnitIsLowMana(unit)) or
+        (self.friendlyPlayer and Util.SafeUnitIsFriendlyPlayer(unit)) or
+        (self.interruptible and Util.SafeUnitIsInterruptibleCast(unit)) or
+        (self.insecure and Util.SafeUnitHasInsecureThreat(unit)) or
+        (self.stealth and Util.SafeUnitIsStealthed(unit)) or
+        (self.mounted and Util.SafeUnitIsMounted(unit)) or
+        (self.lossControl and Util.SafeUnitHasLossOfControl(unit)) or
+        (self.guildmate and Util.SafeUnitIsGuildmate(unit)) or
+        (self.otherParty and Util.SafeUnitInOtherParty(unit)) or
+        (self.target and Util.SafeUnitExists("target")) or
+        (self.unitTarget and Util.SafeUnitExists(unit .. "target")) or
         (self.hover and IsFrameFocused(self._owner))
 end
 
@@ -212,10 +333,219 @@ local function UpdateListeners(self, enabled)
 
     if self.unitTarget and enabled then
         self.optCount = self.optCount + 1
-
+    end
+    if self.targetYou and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if (self.unitTarget or self.targetYou) and enabled then
         owner:AddEventListener("UNIT_TARGET", Update)
     else
         owner:RemoveEventListener("UNIT_TARGET", Update)
+    end
+
+    if self.absorb and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UNIT_ABSORB_AMOUNT_CHANGED", Update)
+    else
+        owner:RemoveEventListener("UNIT_ABSORB_AMOUNT_CHANGED", Update)
+    end
+
+    if self.casting and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if self.interruptible and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if (self.casting or self.interruptible) and enabled then
+        owner:AddEventListener("UNIT_SPELLCAST_START", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_STOP", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_CHANNEL_START", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_CHANNEL_STOP", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_EMPOWER_START", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_EMPOWER_STOP", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_INTERRUPTED", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_FAILED", Update)
+    else
+        owner:RemoveEventListener("UNIT_SPELLCAST_START", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_STOP", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_CHANNEL_START", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_CHANNEL_STOP", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_EMPOWER_START", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_EMPOWER_STOP", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_INTERRUPTED", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_FAILED", Update)
+    end
+    if self.interruptible and enabled then
+        owner:AddEventListener("UNIT_SPELLCAST_INTERRUPTIBLE", Update)
+        owner:AddEventListener("UNIT_SPELLCAST_NOT_INTERRUPTIBLE", Update)
+    else
+        owner:RemoveEventListener("UNIT_SPELLCAST_INTERRUPTIBLE", Update)
+        owner:RemoveEventListener("UNIT_SPELLCAST_NOT_INTERRUPTIBLE", Update)
+    end
+
+    if self.vehicle and enabled then
+        self.optCount = self.optCount + 1
+
+        owner:AddEventListener("UNIT_ENTERED_VEHICLE", Update)
+        owner:AddEventListener("UNIT_EXITED_VEHICLE", Update)
+    else
+        owner:RemoveEventListener("UNIT_ENTERED_VEHICLE", Update)
+        owner:RemoveEventListener("UNIT_EXITED_VEHICLE", Update)
+    end
+
+    if (self.health or self.dead) and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if self.stagger and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if self.lowHealth and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if (self.health or self.dead or self.stagger or self.lowHealth) and enabled then
+        owner:AddEventListener("UNIT_HEALTH", Update)
+        owner:AddEventListener("UNIT_MAXHEALTH", Update)
+    else
+        owner:RemoveEventListener("UNIT_HEALTH", Update)
+        owner:RemoveEventListener("UNIT_MAXHEALTH", Update)
+    end
+    if self.stagger and enabled then
+        owner:AddEventListener("UNIT_AURA", Update)
+    else
+        owner:RemoveEventListener("UNIT_AURA", Update)
+    end
+
+    if self.lowMana and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UNIT_POWER_FREQUENT", Update)
+        owner:AddEventListener("UNIT_DISPLAYPOWER", Update)
+        owner:AddEventListener("UNIT_MAXPOWER", Update)
+    else
+        owner:RemoveEventListener("UNIT_POWER_FREQUENT", Update)
+        owner:RemoveEventListener("UNIT_DISPLAYPOWER", Update)
+        owner:RemoveEventListener("UNIT_MAXPOWER", Update)
+    end
+
+    if self.dead and enabled then
+        owner:AddEventListener("UNIT_FLAGS", Update)
+    elseif not self.combat then
+        owner:RemoveEventListener("UNIT_FLAGS", Update)
+    end
+
+    if self.offline and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UNIT_CONNECTION", Update)
+        owner:AddEventListener("UNIT_FLAGS", Update)
+    else
+        owner:RemoveEventListener("UNIT_CONNECTION", Update)
+        if not self.combat and not self.dead then
+            owner:RemoveEventListener("UNIT_FLAGS", Update)
+        end
+    end
+
+    if self.charmed and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UNIT_FLAGS", Update)
+    elseif not self.combat and not self.dead and not self.offline then
+        owner:RemoveEventListener("UNIT_FLAGS", Update)
+    end
+
+    if self.feign and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UNIT_FLAGS", Update)
+    elseif not self.combat and not self.dead and not self.offline and not self.charmed then
+        owner:RemoveEventListener("UNIT_FLAGS", Update)
+    end
+
+    if (self.afk or self.dnd) and enabled then
+        if self.afk then
+            self.optCount = self.optCount + 1
+        end
+        if self.dnd then
+            self.optCount = self.optCount + 1
+        end
+        owner:AddEventListener("PLAYER_FLAGS_CHANGED", Update)
+    else
+        owner:RemoveEventListener("PLAYER_FLAGS_CHANGED", Update)
+    end
+
+    if self.resting and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("PLAYER_UPDATE_RESTING", Update, true)
+    else
+        owner:RemoveEventListener("PLAYER_UPDATE_RESTING", Update)
+    end
+
+    if self.pvp and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if self.enemyPlayer and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if self.friendlyPlayer and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if (self.pvp or self.enemyPlayer or self.friendlyPlayer) and enabled then
+        owner:AddEventListener("UNIT_FACTION", Update)
+    else
+        owner:RemoveEventListener("UNIT_FACTION", Update)
+    end
+
+    if self.aggro and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if self.insecure and enabled then
+        self.optCount = self.optCount + 1
+    end
+    if (self.aggro or self.insecure) and enabled then
+        owner:AddEventListener("UNIT_THREAT_SITUATION_UPDATE", Update)
+        owner:AddEventListener("UNIT_THREAT_LIST_UPDATE", Update)
+    else
+        owner:RemoveEventListener("UNIT_THREAT_SITUATION_UPDATE", Update)
+        owner:RemoveEventListener("UNIT_THREAT_LIST_UPDATE", Update)
+    end
+
+    if self.stealth and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UPDATE_STEALTH", Update, true)
+    else
+        owner:RemoveEventListener("UPDATE_STEALTH", Update)
+    end
+
+    if self.mounted and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("PLAYER_MOUNT_DISPLAY_CHANGED", Update, true)
+        owner:AddEventListener("UPDATE_SHAPESHIFT_FORM", Update, true)
+    else
+        owner:RemoveEventListener("PLAYER_MOUNT_DISPLAY_CHANGED", Update)
+        owner:RemoveEventListener("UPDATE_SHAPESHIFT_FORM", Update)
+    end
+
+    if self.lossControl and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("LOSS_OF_CONTROL_ADDED", Update, true)
+        owner:AddEventListener("LOSS_OF_CONTROL_UPDATE", Update, true)
+    else
+        owner:RemoveEventListener("LOSS_OF_CONTROL_ADDED", Update)
+        owner:RemoveEventListener("LOSS_OF_CONTROL_UPDATE", Update)
+    end
+
+    if self.guildmate and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("UNIT_GUILD_UPDATE", Update)
+        owner:AddEventListener("PLAYER_GUILD_UPDATE", Update, true)
+    else
+        owner:RemoveEventListener("UNIT_GUILD_UPDATE", Update)
+        owner:RemoveEventListener("PLAYER_GUILD_UPDATE", Update)
+    end
+
+    if self.otherParty and enabled then
+        self.optCount = self.optCount + 1
+        owner:AddEventListener("GROUP_ROSTER_UPDATE", Update, true)
+        owner:AddEventListener("UNIT_NAME_UPDATE", Update)
+    else
+        owner:RemoveEventListener("GROUP_ROSTER_UPDATE", Update)
+        owner:RemoveEventListener("UNIT_NAME_UPDATE", Update)
     end
 
     if self.hover and enabled then
@@ -251,6 +581,32 @@ function W:CreateFader(button)
     fader.hover = false
     fader.target = false
     fader.unitTarget = false
+    fader.casting = false
+    fader.vehicle = false
+    fader.health = false
+    fader.dead = false
+    fader.offline = false
+    fader.afk = false
+    fader.dnd = false
+    fader.resting = false
+    fader.pvp = false
+    fader.aggro = false
+    fader.targetYou = false
+    fader.absorb = false
+    fader.stagger = false
+    fader.charmed = false
+    fader.feign = false
+    fader.enemyPlayer = false
+    fader.lowHealth = false
+    fader.lowMana = false
+    fader.friendlyPlayer = false
+    fader.interruptible = false
+    fader.insecure = false
+    fader.stealth = false
+    fader.mounted = false
+    fader.lossControl = false
+    fader.guildmate = false
+    fader.otherParty = false
     fader.fadeDuration = 0.25
     fader.maxAlpha = 1
     fader.minAlpha = 0.25

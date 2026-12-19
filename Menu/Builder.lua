@@ -69,6 +69,7 @@ Builder.MenuOptions = {
     DetachedAnchor = 42,
     HealPredictionOptions = 43,
     PowerTextAnchorOptions = 44,
+    PortraitType = 45,
 }
 
 local FAILED = FAILED or "Failed"
@@ -1435,6 +1436,8 @@ function Builder:CreateAuraFontOptions(parent, widgetName, kind)
         DB.GetSelectedWidgetTable(widgetName).font[kind].rgb[1] = r
         DB.GetSelectedWidgetTable(widgetName).font[kind].rgb[2] = g
         DB.GetSelectedWidgetTable(widgetName).font[kind].rgb[3] = b
+        CUF:Fire("UpdateWidget", CUF.vars.selectedLayout, CUF.vars.selectedUnit, widgetName,
+            const.AURA_OPTION_KIND.FONT)
     end)
     self:AnchorBelow(f.colorPicker, f.fontOptions.sizeSlider)
 
@@ -2088,6 +2091,7 @@ function Builder:CreateCustomTextOptions(parent, widgetName)
         styleDropdown:SetSelectedValue(widgetTable.font.style)
         outlineDropdown:SetSelectedValue(widgetTable.font.outline)
         sizeSlider:SetValue(widgetTable.font.size)
+        justifyDropdown:SetSelectedValue(widgetTable.font.justify)
         shadowCB:SetChecked(widgetTable.font.shadow)
     end
 
@@ -2221,16 +2225,56 @@ function Builder:CreateHighlightOptions(parent, widgetName)
     ---@class HighlightOptions: OptionsFrame
     local f = CUF:CreateFrame(nil, parent, 1, 1, true, true)
     f.id = "HighlightOptions"
-    f.optionHeight = 65
+    f.optionHeight = 300
 
     local targetCB = self:CreateCheckBox(f, widgetName, L.target, const.OPTION_KIND.TARGET)
     targetCB:SetPoint("TOPLEFT", 0, 10)
     local hoverCB = self:CreateCheckBox(f, widgetName, L.Hover, const.OPTION_KIND.HOVER)
     self:AnchorRightOfCB(hoverCB, targetCB)
+    local focusCB = self:CreateCheckBox(f, widgetName, L.focus, const.OPTION_KIND.FOCUS)
+    self:AnchorRightOfCB(focusCB, hoverCB)
+    local softTargetCB = self:CreateCheckBox(f, widgetName, L.softTarget, const.OPTION_KIND.SOFT_TARGET)
+    self:AnchorBelow(softTargetCB, targetCB)
+    local aggroCB = self:CreateCheckBox(f, widgetName, L.Aggro, const.OPTION_KIND.AGGRO)
+    self:AnchorRightOfCB(aggroCB, softTargetCB)
+    local staggerCB = self:CreateCheckBox(f, widgetName, L.stagger, const.OPTION_KIND.STAGGER)
+    self:AnchorRightOfCB(staggerCB, aggroCB)
+    local mouseoverCB = self:CreateCheckBox(f, widgetName, L.mouseover, const.OPTION_KIND.MOUSEOVER)
+    self:AnchorBelow(mouseoverCB, softTargetCB)
+    local targetYouCB = self:CreateCheckBox(f, widgetName, L.TargetYou, const.OPTION_KIND.TARGET_YOU)
+    self:AnchorRightOfCB(targetYouCB, mouseoverCB)
+    local absorbCB = self:CreateCheckBox(f, widgetName, L.absorb, const.OPTION_KIND.ABSORB)
+    self:AnchorRightOfCB(absorbCB, targetYouCB)
+    local charmedCB = self:CreateCheckBox(f, widgetName, L.charmed, const.OPTION_KIND.CHARMED)
+    self:AnchorBelow(charmedCB, mouseoverCB)
+    local feignCB = self:CreateCheckBox(f, widgetName, L.feign, const.OPTION_KIND.FEIGN)
+    self:AnchorRightOfCB(feignCB, charmedCB)
+    local enemyPlayerCB = self:CreateCheckBox(f, widgetName, L.enemyPlayer, const.OPTION_KIND.ENEMY_PLAYER)
+    self:AnchorRightOfCB(enemyPlayerCB, feignCB)
+    local lowHealthCB = self:CreateCheckBox(f, widgetName, L.lowHealth, const.OPTION_KIND.LOW_HEALTH)
+    self:AnchorBelow(lowHealthCB, charmedCB)
+    local lowManaCB = self:CreateCheckBox(f, widgetName, L.lowMana, const.OPTION_KIND.LOW_MANA)
+    self:AnchorRightOfCB(lowManaCB, lowHealthCB)
+    local friendlyPlayerCB = self:CreateCheckBox(f, widgetName, L.friendlyPlayer, const.OPTION_KIND.FRIENDLY_PLAYER)
+    self:AnchorRightOfCB(friendlyPlayerCB, lowManaCB)
+    local interruptibleCB = self:CreateCheckBox(f, widgetName, L.interruptible, const.OPTION_KIND.INTERRUPTIBLE)
+    self:AnchorBelow(interruptibleCB, lowHealthCB)
+    local insecureCB = self:CreateCheckBox(f, widgetName, L.insecure, const.OPTION_KIND.INSECURE)
+    self:AnchorRightOfCB(insecureCB, interruptibleCB)
+    local stealthCB = self:CreateCheckBox(f, widgetName, L.stealth, const.OPTION_KIND.STEALTH)
+    self:AnchorRightOfCB(stealthCB, insecureCB)
+    local mountedCB = self:CreateCheckBox(f, widgetName, L.mounted, const.OPTION_KIND.MOUNTED)
+    self:AnchorBelow(mountedCB, interruptibleCB)
+    local lossControlCB = self:CreateCheckBox(f, widgetName, L.lossControl, const.OPTION_KIND.LOSS_CONTROL)
+    self:AnchorRightOfCB(lossControlCB, mountedCB)
+    local guildmateCB = self:CreateCheckBox(f, widgetName, L.guildmate, const.OPTION_KIND.GUILDMATE)
+    self:AnchorRightOfCB(guildmateCB, lossControlCB)
+    local otherPartyCB = self:CreateCheckBox(f, widgetName, L.otherParty, const.OPTION_KIND.OTHER_PARTY)
+    self:AnchorBelow(otherPartyCB, mountedCB)
 
     local sizeSlider = self:CreateSlider(f, widgetName, L["Highlight Size"], nil, -5, 5,
         const.OPTION_KIND.SIZE)
-    self:AnchorBelow(sizeSlider, targetCB)
+    self:AnchorBelow(sizeSlider, otherPartyCB)
 
     return f
 end
@@ -2373,6 +2417,29 @@ function Builder:CreatePowerTextAnchorOptions(parent, widgetName)
 end
 
 -------------------------------------------------
+-- MARK: Portrait
+-------------------------------------------------
+
+---@param parent Frame
+---@param widgetName WIDGET_KIND
+---@return PortraitTypeOptions
+function Builder:CreatePortraitTypeOptions(parent, widgetName)
+    ---@class PortraitTypeOptions: OptionsFrame
+    local f = CUF:CreateFrame(nil, parent, 1, 1, true, true)
+    f.id = "PortraitTypeOptions"
+    f.optionHeight = 30
+
+    local items = {
+        { "Portrait_Unit",  const.PortraitType.UNIT },
+        { "Portrait_Class", const.PortraitType.CLASS },
+    }
+    f.dropdown = self:CreateDropdown(f, widgetName, "PortraitType", nil, items, const.OPTION_KIND.TYPE)
+    f.dropdown:SetPoint("TOPLEFT", f)
+
+    return f
+end
+
+-------------------------------------------------
 -- MARK: MenuBuilder.MenuFuncs
 -- Down here because of annotations
 -------------------------------------------------
@@ -2422,4 +2489,5 @@ Builder.MenuFuncs = {
     [Builder.MenuOptions.PowerBar] = Builder.CreatePowerBarOptions,
     [Builder.MenuOptions.HealPredictionOptions] = Builder.CreateHealPredictionOptions,
     [Builder.MenuOptions.PowerTextAnchorOptions] = Builder.CreatePowerTextAnchorOptions,
+    [Builder.MenuOptions.PortraitType] = Builder.CreatePortraitTypeOptions,
 }

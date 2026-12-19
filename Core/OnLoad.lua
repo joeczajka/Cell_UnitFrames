@@ -41,6 +41,8 @@ local function OnCellInitialUpdateLayout(_layout)
     CUF:Fire("UpdateUnitButtons")
 
     CUF.Compat:InitDummyAnchors()
+    CUF.Compat:ApplyCellRaidHealthTextMidnightSecretPatch()
+    CUF.Compat:RefreshCellMidnightUnitButtonGuidPatches()
 
     -- Register callbacks
     Cell.RegisterCallback("UpdateIndicators", "CUF_UpdateIndicators",
@@ -98,8 +100,20 @@ local function OnAddonLoaded(owner, loadedAddonName)
         -- Load our DB
         CUF.DB.InitDB()
 
+        -- Apply UI language overlay (Cell.L + CUF) after DB is ready
+        if CUF.Language and CUF.Language.Apply then
+            CUF.Language.Apply()
+            -- Cell Font objects exist after Cell load; re-apply next frame for Cyrillic fonts.
+            C_Timer.After(0, function()
+                if CUF.Language and CUF.Language.Apply then
+                    CUF.Language.Apply()
+                end
+            end)
+        end
+
         -- Load Cell and type it
         CUF.Cell = Cell
+        CUF.Compat:ApplyCellMidnightRaidFramePatches()
         CellDB = CellDB --[[@as CellDB]]
         Cell.vars.currentLayout = Cell.vars.currentLayout --[[@as string]]
         Cell.vars.currentLayoutTable = Cell.vars.currentLayoutTable --[[@as LayoutTable]]

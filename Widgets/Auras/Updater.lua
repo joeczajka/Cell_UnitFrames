@@ -19,7 +19,7 @@ function W.UpdateAuraWidget(button, unit, which, setting, subSetting, ...)
 
     local styleTable = DB.GetCurrentWidgetTable(which, unit) --[[@as AuraWidgetTable]]
 
-    if not setting or setting == const.AURA_OPTION_KIND.FONT or const.AURA_OPTION_KIND.POSITION then
+    if not setting or setting == const.AURA_OPTION_KIND.FONT or setting == const.AURA_OPTION_KIND.POSITION then
         auras:SetFont(styleTable.font)
     end
     if not setting or setting == const.AURA_OPTION_KIND.ORIENTATION then

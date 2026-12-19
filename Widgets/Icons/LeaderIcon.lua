@@ -12,6 +12,7 @@ local Handler = CUF.Handler
 local Builder = CUF.Builder
 local menu = CUF.Menu
 local const = CUF.constants
+local Util = CUF.Util
 
 -------------------------------------------------
 -- MARK: AddWidget
@@ -44,9 +45,9 @@ local function Update(button)
     local leaderIcon = button.widgets.leaderIcon
 
     if leaderIcon.enabled then
-        local isLeader = UnitIsGroupLeader(unit)
+        local isLeader = Util.SafeUnitIsGroupLeader(unit)
         button.states.isLeader = isLeader
-        local isAssistant = UnitIsGroupAssistant(unit) and IsInRaid()
+        local isAssistant = Util.SafeUnitIsGroupAssistant(unit) and IsInRaid()
         button.states.isAssistant = isAssistant
 
         leaderIcon:SetIcon(isLeader, isAssistant)
@@ -57,11 +58,15 @@ end
 
 ---@param self LeaderIconWidget
 local function Enable(self)
+    self._owner:AddEventListener("GROUP_ROSTER_UPDATE", Update, true)
+    self._owner:AddEventListener("PARTY_LEADER_CHANGED", Update, true)
     return true
 end
 
 ---@param self LeaderIconWidget
 local function Disable(self)
+    self._owner:RemoveEventListener("GROUP_ROSTER_UPDATE", Update)
+    self._owner:RemoveEventListener("PARTY_LEADER_CHANGED", Update)
 end
 
 -------------------------------------------------

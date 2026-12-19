@@ -1,6 +1,7 @@
 ---@class CUF
 local CUF = select(2, ...)
 
+local Cell = CUF.Cell
 local F = Cell.funcs
 
 ---@class CUF.widgets
@@ -14,9 +15,45 @@ local DB = CUF.DB
 local Builder = CUF.Builder
 local Handler = CUF.Handler
 local P = CUF.PixelPerfect
+local Util = CUF.Util
 
 local FAILED = FAILED or "Failed"
 local INTERRUPTED = INTERRUPTED or "Interrupted"
+
+--- Midnight: displayName may be a secret string — cannot compare to "" in Lua.
+---@param displayName string?
+---@param spellName string?
+---@return string?
+local function CastBarPickSpellLabel(displayName, spellName)
+    if displayName == nil then return spellName end
+    if Cell.isMidnight and F.IsSecretValue(displayName) then
+        return displayName
+    end
+    if displayName ~= "" then return displayName end
+    return spellName
+end
+
+--- Midnight: castID / spellID may be secret; Lua == can error.
+local function CastBarIdsMatch(barCastId, barSpellId, evCastId, evSpellId)
+    if not Cell.isMidnight then
+        return barCastId == evCastId and barSpellId == evSpellId
+    end
+    local ok, same = pcall(function()
+        return barCastId == evCastId and barSpellId == evSpellId
+    end)
+    return ok and same
+end
+
+--- Midnight: `notInterruptible` from UnitCastingInfo / UnitChannelInfo may be a secret boolean.
+---@param v boolean?
+---@return boolean True only when the cast is known to be not interruptible.
+local function SafeNotInterruptible(v)
+    if v == nil then return false end
+    if Cell.isMidnight and F.IsValueNonSecret and not F.IsValueNonSecret(v) then
+        return false
+    end
+    return v == true
+end
 
 -------------------------------------------------
 -- MARK: AddWidget
@@ -176,11 +213,11 @@ local function UpdateElements(self)
     local name = "" ---@type string?
     if self.empowering then
         if self.showEmpowerSpellName then
-            name = self.displayName ~= "" and self.displayName or self.spellName
+            name = CastBarPickSpellLabel(self.displayName, self.spellName) or ""
         end
     else
         if self.spellText.enabled then
-            name = self.displayName ~= "" and self.displayName or self.spellName
+            name = CastBarPickSpellLabel(self.displayName, self.spellName) or ""
         end
     end
 
@@ -280,12 +317,24 @@ function CastStart(button, event, unit, castGUID)
     if not name then
         name, displayName, texture, startTime, endTime, isTradeSkill, notInterruptible, spellID, _, numStages =
             UnitChannelInfo(unit)
-        event = (numStages and numStages > 0) and "UNIT_SPELLCAST_EMPOWER_START" or "UNIT_SPELLCAST_CHANNEL_START"
+        -- `F.IsValueNonSecret(nil)` is true; `nil > 0` errors (Midnight / empty channel return).
+        local nsOk = numStages ~= nil and F.IsValueNonSecret(numStages)
+        event = (nsOk and numStages > 0) and "UNIT_SPELLCAST_EMPOWER_START" or "UNIT_SPELLCAST_CHANNEL_START"
     end
 
-    if (not name) or (castBar.onlyShowInterrupt and notInterruptible) then
+    if (not name) or (castBar.onlyShowInterrupt and SafeNotInterruptible(notInterruptible)) then
         castBar:HideCastBar()
 
+        return
+    end
+
+    if startTime == nil or endTime == nil then
+        castBar:HideCastBar()
+        return
+    end
+
+    if Cell.isMidnight and (not F.IsValueNonSecret(startTime) or not F.IsValueNonSecret(endTime)) then
+        castBar:HideCastBar()
         return
     end
 
@@ -294,7 +343,12 @@ function CastStart(button, event, unit, castGUID)
     castBar.empowering = event == "UNIT_SPELLCAST_EMPOWER_START"
 
     if castBar.empowering then
-        endTime = endTime + GetUnitEmpowerHoldAtMaxTime(unit)
+        local hold = GetUnitEmpowerHoldAtMaxTime(unit)
+        if hold ~= nil and Cell.isMidnight and not F.IsValueNonSecret(hold) then
+            castBar:HideCastBar()
+            return
+        end
+        endTime = endTime + (hold or 0)
     end
 
     castBar:ClearStages()
@@ -307,7 +361,7 @@ function CastStart(button, event, unit, castGUID)
 
     castBar.holdTime = 0
 
-    castBar.notInterruptible = notInterruptible
+    castBar.notInterruptible = SafeNotInterruptible(notInterruptible)
     castBar.castID = castID
     castBar.spellID = spellID
     castBar.spellName = name
@@ -348,8 +402,7 @@ function CastUpdate(button, event, unit, castID, spellID)
     local castBar = button.widgets.castBar
 
     if not castBar:IsShown()
-        or castBar.castID ~= castID
-        or castBar.spellID ~= spellID then
+        or not CastBarIdsMatch(castBar.castID, castBar.spellID, castID, spellID) then
         return
     end
 
@@ -360,7 +413,7 @@ function CastUpdate(button, event, unit, castID, spellID)
         name, _, _, startTime, endTime, _, notInterruptible = UnitChannelInfo(unit)
     end
 
-    if castBar.onlyShowInterrupt and notInterruptible then
+    if castBar.onlyShowInterrupt and SafeNotInterruptible(notInterruptible) then
         castBar:HideCastBar()
 
         return
@@ -368,8 +421,18 @@ function CastUpdate(button, event, unit, castID, spellID)
 
     if (not name) then return end
 
+    if Cell.isMidnight and (not F.IsValueNonSecret(startTime) or not F.IsValueNonSecret(endTime)) then
+        return
+    end
+
+    castBar.notInterruptible = SafeNotInterruptible(notInterruptible)
+
     if castBar.empowering then
-        endTime = endTime + GetUnitEmpowerHoldAtMaxTime(unit)
+        local hold = GetUnitEmpowerHoldAtMaxTime(unit)
+        if Cell.isMidnight and not F.IsValueNonSecret(hold) then
+            return
+        end
+        endTime = endTime + hold
     end
 
     endTime = endTime / 1000
@@ -401,8 +464,7 @@ function CastStop(button, event, unit, castID, spellID, complete)
     local castBar = button.widgets.castBar
 
     if not castBar:IsShown()
-        or castBar.castID ~= castID
-        or castBar.spellID ~= spellID then
+        or not CastBarIdsMatch(castBar.castID, castBar.spellID, castID, spellID) then
         return
     end
 
@@ -420,8 +482,7 @@ function CastFail(button, event, unit, castID, spellID)
     local castBar = button.widgets.castBar
 
     if not castBar:IsShown()
-        or castBar.castID ~= castID
-        or castBar.spellID ~= spellID then
+        or not CastBarIdsMatch(castBar.castID, castBar.spellID, castID, spellID) then
         return
     end
 
@@ -431,7 +492,7 @@ function CastFail(button, event, unit, castID, spellID)
         local type = event == "UNIT_SPELLCAST_FAILED" and FAILED or INTERRUPTED
         castBar.SetSpellWidth(castBar.spellText,
             (castBar.interruptedLabel:gsub("%%t", type):gsub("%%s",
-                castBar.displayName ~= "" and castBar.displayName or castBar.spellName or "")),
+                CastBarPickSpellLabel(castBar.displayName, castBar.spellName) or "")),
             castBar.spellText.width,
             castBar.statusBar)
 
@@ -774,6 +835,11 @@ local function ClearStages(self)
         pip:Hide()
     end
 
+    if self._stageGlowActive then
+        Util.GlowStop(self, "CUF_CastStage")
+        self._stageGlowActive = false
+    end
+
     self.NumStages = 0
     table.wipe(self.StagePoints)
 end
@@ -794,10 +860,22 @@ local function OnUpdateStage(self)
 
     if maxStage ~= self.CurStage then
         self.CurStage = maxStage
-    end
 
-    -- TODO: Add logic for hitting different stages
-    -- eg. glow when fully charged
+        -- Brief glow when empower reaches the final stage (fully charged).
+        if self.useFullyCharged
+            and self.NumStages > 0
+            and maxStage == self.NumStages
+            and not self._stageGlowActive then
+            self._stageGlowActive = true
+            Util.GlowStart_Proc(self, { 1, 0.85, 0.2, 1 }, 0.6, true, 0, 0, "CUF_CastStage")
+            C_Timer.After(0.75, function()
+                if self and self._stageGlowActive then
+                    Util.GlowStop(self, "CUF_CastStage")
+                    self._stageGlowActive = false
+                end
+            end)
+        end
+    end
 end
 
 -------------------------------------------------
@@ -881,7 +959,7 @@ local function SetSparkWidth(self, size)
             P.Point(spark, "LEFT", self.statusBar:GetStatusBarTexture(), "TOPLEFT")
 
             P.Height(spark, spark.size)
-        elseif const.GROWTH_ORIENTATION.TOP_TO_BOTTOM then
+        elseif self.orientation == const.GROWTH_ORIENTATION.TOP_TO_BOTTOM then
             P.Point(spark, "RIGHT", self.statusBar:GetStatusBarTexture(), "BOTTOMRIGHT")
             P.Point(spark, "LEFT", self.statusBar:GetStatusBarTexture(), "BOTTOMLEFT")
 
@@ -973,16 +1051,16 @@ local function SetOrientationStyle(self, orientation)
 
     if orientation == const.GROWTH_ORIENTATION.LEFT_TO_RIGHT then
         self.statusBar:SetOrientation("HORIZONTAL")
-        self.statusBar:SetFillStyle("STANDARD")
+        Util.StatusBarSetFillStyle(self.statusBar, false)
     elseif orientation == const.GROWTH_ORIENTATION.RIGHT_TO_LEFT then
         self.statusBar:SetOrientation("HORIZONTAL")
-        self.statusBar:SetFillStyle("REVERSE")
+        Util.StatusBarSetFillStyle(self.statusBar, true)
     elseif orientation == const.GROWTH_ORIENTATION.BOTTOM_TO_TOP then
         self.statusBar:SetOrientation("VERTICAL")
-        self.statusBar:SetFillStyle("STANDARD")
+        Util.StatusBarSetFillStyle(self.statusBar, false)
     elseif orientation == const.GROWTH_ORIENTATION.TOP_TO_BOTTOM then
         self.statusBar:SetOrientation("VERTICAL")
-        self.statusBar:SetFillStyle("REVERSE")
+        Util.StatusBarSetFillStyle(self.statusBar, true)
     end
 
     self:SetSparkWidth()
@@ -1050,6 +1128,7 @@ function W:CreateCastBar(button)
     castBar.NumStages = 0
     -- Current stage defaults to CASTBAR_STAGE_INVALID (-1)
     castBar.CurStage = CASTBAR_STAGE_INVALID
+    castBar._stageGlowActive = false
     -- Map stages to duration
     castBar.StagePoints = {} ---@type number[]
     -- Table of all stage pips

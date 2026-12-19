@@ -30,11 +30,16 @@ function U:SavePosition(unit, x, y)
 
     local maxX, maxY = GetPhysicalScreenSize()
 
+    -- Position is relative to the screen center, so valid range is +-half the screen
     if x > maxX / 2 then
-        x = maxX
+        x = maxX / 2
+    elseif x < -maxX / 2 then
+        x = -maxX / 2
     end
     if y > maxY / 2 then
-        y = maxY
+        y = maxY / 2
+    elseif y < -maxY / 2 then
+        y = -maxY / 2
     end
 
     unitLayout.position = { x, y }
@@ -188,7 +193,7 @@ function U:SetOrientation(button, orientation, rotateTexture, reverseHealthFill)
         healthBar:SetOrientation(orientation)
     end
     healthBar:SetRotatesTexture(rotateTexture)
-    healthBar:SetReverseFill(reverseHealthFill)
+    Util.StatusBarSetFillStyle(healthBar, reverseHealthFill)
 
     if rotateTexture then
         F.RotateTexture(healthBarLoss, 90)

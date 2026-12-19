@@ -7,6 +7,7 @@ local W = CUF.widgets
 local U = CUF.uFuncs
 
 local Cell = CUF.Cell
+local F = Cell.funcs
 local I = Cell.iFuncs
 
 local Handler = CUF.Handler
@@ -168,10 +169,10 @@ local function Totems_ShowPreview(self)
                 totem.preview.elapsedTime = 0
                 totem:SetCooldown(GetTime(), 10, nil, placeHolderTextures[idx], idx, false)
             end)
-        end
 
-        totem:Show()
-        totem.preview:Show()
+            totem:Show()
+            totem.preview:Show()
+        end
     end
 
     self:UpdateSize(self._maxNum)
@@ -203,15 +204,47 @@ local function Totems_Update(self)
         haveTotem, name, startTime, duration, icon = GetTotemInfo(slot)
 
         -- If you go beyond the *actual* limit of your max totems this will be nil, so we bail out
-        -- Since any further totems won't be valid either
-        -- This shouldn't ever be a problem, but if it ever is, it will be nice to stop iteration early
-        if haveTotem == nil then break end
+        -- Midnight: `haveTotem` can be secret — `haveTotem == nil` also errors; use pcall.
+        do
+            local okNil, isNil = pcall(function()
+                return haveTotem == nil
+            end)
+            if okNil and isNil then break end
+        end
 
-        if haveTotem and duration > 0 then
+        local durKnown = F.IsValueNonSecret(duration)
+        local durationShowsTotem = (durKnown and duration > 0) or (not durKnown)
+        -- Midnight: `haveTotem` can be a secret boolean — any `if haveTotem` / `x and y` on it may error.
+        local okCombine, combined = pcall(function()
+            return haveTotem and durationShowsTotem
+        end)
+        local showSlot
+        if okCombine then
+            showSlot = combined
+        elseif Cell.isMidnight then
+            showSlot = durationShowsTotem
+        else
+            showSlot = false
+        end
+
+        if showSlot then
             self.activeTotems = self.activeTotems + 1
 
-            self[self.activeTotems]:SetCooldown(startTime, duration, nil, icon, 1, false)
-            self[self.activeTotems].id = slot
+            local iconFrame = self[self.activeTotems]
+            -- Cell `BorderIcon_SetCooldown` does `duration == 0`; secret start/duration errors — pcall then static icon.
+            if Cell.isMidnight then
+                local okCd = pcall(function()
+                    iconFrame:SetCooldown(startTime, duration, nil, icon, 1, false)
+                end)
+                if not okCd then
+                    pcall(function()
+                        iconFrame:SetCooldown(0, 0, nil, icon, 1, false)
+                    end)
+                end
+            else
+                iconFrame:SetCooldown(startTime, duration, nil, icon, 1, false)
+            end
+            iconFrame.id = slot
         end
     end
 

@@ -11,7 +11,7 @@ local Util = CUF.Util
 ---@class GeneralTab: Menu.Tab
 local generalTab = {}
 generalTab.id = "generalTab"
-generalTab.height = 180
+generalTab.height = 255
 generalTab.paneHeight = 17
 
 Menu:AddTab(generalTab)
@@ -414,6 +414,36 @@ function Misc:Create()
 end
 
 -------------------------------------------------
+-- MARK: UI Language
+-------------------------------------------------
+
+---@class UILanguageSection: Frame
+local uiLanguage = {}
+
+function uiLanguage:Create()
+    local sectionWidth = (generalTab.window:GetWidth() / 2) - 5
+
+    self.frame = CUF:CreateFrame(nil, generalTab.window, sectionWidth, 50, true, true)
+    self.frame:SetPoint("TOPLEFT", layoutBackup.frame, "BOTTOMLEFT", 0, -20)
+
+    local pane = Cell.CreateTitledPane(self.frame, L.UILanguage, sectionWidth, generalTab.paneHeight)
+    pane:SetPoint("TOPLEFT")
+
+    ---@type CellDropdown
+    self.dropdown = Cell.CreateDropdown(self.frame, sectionWidth - 10)
+    self.dropdown:SetPoint("TOPLEFT", pane, "BOTTOMLEFT", 5, -10)
+    CUF:SetTooltips(self.dropdown, "ANCHOR_TOPLEFT", 0, 3, L.UILanguage, L.UILanguageTooltip)
+end
+
+function uiLanguage:Update()
+    if not generalTab:IsShown() then return end
+    if not CUF.Language then return end
+
+    self.dropdown:SetItems(CUF.Language.GetDropdownItems())
+    self.dropdown:SetSelectedValue(CUF.Language.GetSetting())
+end
+
+-------------------------------------------------
 -- MARK: Show/Hide
 -------------------------------------------------
 
@@ -428,6 +458,7 @@ function generalTab:ShowTab()
     layoutProfile:SetLayoutItems()
     copyLayoutFrom:SetLayoutItems()
     layoutBackup:Update()
+    uiLanguage:Update()
     Misc:Update()
 end
 
@@ -446,7 +477,7 @@ function generalTab:Create()
 
     local sectionWidth = Menu.tabAnchor:GetWidth()
 
-    self.window = CUF:CreateFrame("CUF_Menu_UnitFrame", Menu.window,
+    self.window = CUF:CreateFrame("CUF_Menu_General", Menu.window,
         sectionWidth,
         self.height, true)
     self.window:SetPoint("TOPLEFT", Menu.tabAnchor, "TOPLEFT")
@@ -454,5 +485,6 @@ function generalTab:Create()
     layoutProfile:Create()
     copyLayoutFrom:Create()
     layoutBackup:Create()
+    uiLanguage:Create()
     Misc:Create()
 end

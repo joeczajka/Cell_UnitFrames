@@ -1,17 +1,11 @@
-## Interface: 110107
+## Interface: 120107
 ## SavedVariables: CUF_DB
 ## IconTexture: Interface\ICONS\spell_progenitor_buff
-
 ## Title: Cell - Unit Frames
-## Author: Vollmer
-## Version: @project-version@
-## X-Date: @project-date-iso@
+## Author: IceDNicco
+## Version: v1.6.28
 ## X-License: MIT
-## X-Curse-Project-ID: 1085605
-## X-Wago-ID: ZKxqRdGk
-
-## Dependencies: Cell
-
+## Dependencies: Cell, !Cell
 ## Notes: Unitframes for our beloved Cell!
 
 Libs/LibDispel/LibDispel.lua
@@ -59,6 +53,8 @@ Widgets/Texts/HealthText.lua
 Widgets/Texts/PowerText.lua
 Widgets/Texts/LevelText.lua
 Widgets/Texts/CustomText.lua
+Widgets/Texts/StatusText.lua
+Widgets/Texts/CombatText.lua
 
 Widgets/Bars/HealthBar.lua
 Widgets/Bars/PowerBar.lua
@@ -75,8 +71,44 @@ Widgets/Icons/LeaderIcon.lua
 Widgets/Icons/CombatIcon.lua
 Widgets/Icons/ReadyCheckIcon.lua
 Widgets/Icons/RestingIcon.lua
+Widgets/Icons/ClassificationIcon.lua
+Widgets/Icons/PvPIcon.lua
+Widgets/Icons/ThreatIcon.lua
+Widgets/Icons/QuestIcon.lua
+Widgets/Icons/PhaseIcon.lua
+Widgets/Icons/ResurrectIcon.lua
+Widgets/Icons/SummonIcon.lua
+Widgets/Icons/SpecIcon.lua
+Widgets/Icons/FactionIcon.lua
+Widgets/Icons/OfflineIcon.lua
+Widgets/Icons/FocusIcon.lua
+Widgets/Icons/AfkIcon.lua
+Widgets/Icons/TargetIcon.lua
+Widgets/Icons/DndIcon.lua
+Widgets/Icons/SoftTargetIcon.lua
+Widgets/Icons/TappedIcon.lua
+Widgets/Icons/MouseoverIcon.lua
+Widgets/Icons/VehicleIcon.lua
+Widgets/Icons/TargetYouIcon.lua
+Widgets/Icons/AbsorbIcon.lua
+Widgets/Icons/StaggerIcon.lua
+Widgets/Icons/CharmedIcon.lua
+Widgets/Icons/FeignIcon.lua
+Widgets/Icons/EnemyPlayerIcon.lua
+Widgets/Icons/LowHealthIcon.lua
+Widgets/Icons/LowManaIcon.lua
+Widgets/Icons/FriendlyPlayerIcon.lua
+Widgets/Icons/InterruptibleIcon.lua
+Widgets/Icons/InsecureIcon.lua
+Widgets/Icons/StealthIcon.lua
+Widgets/Icons/MountedIcon.lua
+Widgets/Icons/LossControlIcon.lua
+Widgets/Icons/GuildmateIcon.lua
+Widgets/Icons/OtherPartyIcon.lua
+Widgets/Icons/Portrait.lua
 
 Widgets/Auras/Auras.lua
+Widgets/Auras/PrivateAuras.lua
 Widgets/Auras/Updater.lua
 Widgets/Auras/Dispels.lua
 Widgets/Auras/Totems.lua

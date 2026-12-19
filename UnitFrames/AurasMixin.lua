@@ -1,6 +1,9 @@
 ---@class CUF
 local CUF = select(2, ...)
 
+local Cell = CUF.Cell
+local F = Cell.funcs
+
 local LibDispel = LibStub("LibDispel")
 
 ---@class CUF.Mixin
@@ -11,6 +14,16 @@ local const = CUF.constants
 local GetAuraDataByAuraInstanceID = C_UnitAuras.GetAuraDataByAuraInstanceID
 local ForEachAura = AuraUtil.ForEachAura
 local wipe = table.wipe
+
+--- Midnight: comparing or branching on dispelName may error if it is a secret value.
+---@param dn any
+---@return boolean
+local function DispelNameNontrivial(dn)
+    if not F.IsValueNonSecret(dn) then
+        return true
+    end
+    return dn ~= "" and dn ~= "none"
+end
 
 ---@class CUFUnitButton
 local AurasMixin = {}
@@ -31,6 +44,18 @@ local function CheckDebuffType(dispelName, spellID)
     return LibDispel:GetDispelType(spellID, dispelName)
 end
 
+--- Midnight: AuraData boolean fields (`isNameplateOnly`, `isHarmful`, …) may be secret; `if aura.x` errors.
+---@param v any
+---@return boolean
+local function AuraBoolSafe(v)
+    if v == nil then return false end
+    if not Cell.isMidnight then return not not v end
+    local ok, r = pcall(function()
+        return not not v
+    end)
+    return ok and r or false
+end
+
 function AurasMixin:ResetAuraTables()
     wipe(self._auraBuffCache)
     wipe(self._auraDebuffCache)
@@ -46,26 +71,37 @@ end
 ---@param ignoreBuffs boolean
 ---@param ignoreDebuffs boolean
 ---@param unit UnitToken
+---@param forEachFilter "harmful"|"helpful"|nil When set, ForEachAura already filtered by type; infer harmful/helpful on Midnight if both flags are unusable (secret reads as false).
 ---@return AuraUtil.AuraUpdateChangedType
-local function ProcessAura(aura, ignoreBuffs, ignoreDebuffs, unit)
+local function ProcessAura(aura, ignoreBuffs, ignoreDebuffs, unit, forEachFilter)
     if aura == nil then
         return AuraUtil.AuraUpdateChangedType.None;
     end
 
-    if aura.isNameplateOnly then
+    if AuraBoolSafe(aura.isNameplateOnly) then
         return AuraUtil.AuraUpdateChangedType.None;
     end
 
-    if aura.isHarmful and not ignoreDebuffs then
+    local harmful = AuraBoolSafe(aura.isHarmful)
+    local helpful = AuraBoolSafe(aura.isHelpful)
+    if Cell.isMidnight and forEachFilter == "harmful" and not harmful and not helpful and not ignoreDebuffs then
+        harmful = true
+    elseif Cell.isMidnight and forEachFilter == "helpful" and not harmful and not helpful and not ignoreBuffs then
+        helpful = true
+    end
+
+    if harmful and not ignoreDebuffs then
         aura.dispelName = CheckDebuffType(aura.dispelName, aura.spellId)
         aura.isDispellable = LibDispel:IsDispelable(unit, aura.spellId, aura.dispelName, true)
 
-        if aura.dispelName ~= "" and aura.dispelName ~= "none" then
+        local dn = aura.dispelName
+        local dnComparable = not Cell.isMidnight or not F.IsSecretValue(dn)
+        if dnComparable and dn ~= "" and dn ~= "none" then
             return AuraUtil.AuraUpdateChangedType.Dispel
         end
 
         return AuraUtil.AuraUpdateChangedType.Debuff
-    elseif aura.isHelpful and not ignoreBuffs then
+    elseif helpful and not ignoreBuffs then
         aura.dispelName = CheckDebuffType(aura.dispelName, aura.spellId)
         aura.isDispellable = LibDispel:IsDispelable(unit, aura.spellId, aura.dispelName, false)
 
@@ -85,24 +121,27 @@ function AurasMixin:ParseAllAuras(ignoreBuffs, ignoreDebuffs, unit)
 
     local batchCount = nil
     local usePackedAura = true
-    ---@param aura AuraData
-    local function HandleAura(aura)
-        local type = ProcessAura(aura, ignoreBuffs, ignoreDebuffs, unit)
-        if type == AuraUtil.AuraUpdateChangedType.Debuff or type == AuraUtil.AuraUpdateChangedType.Dispel then
-            self._auraDebuffCache[aura.auraInstanceID] = aura
-        elseif type == AuraUtil.AuraUpdateChangedType.Buff then
-            self._auraBuffCache[aura.auraInstanceID] = aura
+    ---@param filter "harmful"|"helpful"
+    ---@return fun(aura: AuraData)
+    local function makeHandle(filter)
+        return function(aura)
+            local t = ProcessAura(aura, ignoreBuffs, ignoreDebuffs, unit, filter)
+            if t == AuraUtil.AuraUpdateChangedType.Debuff or t == AuraUtil.AuraUpdateChangedType.Dispel then
+                self._auraDebuffCache[aura.auraInstanceID] = aura
+            elseif t == AuraUtil.AuraUpdateChangedType.Buff then
+                self._auraBuffCache[aura.auraInstanceID] = aura
+            end
         end
     end
 
     if not ignoreDebuffs then
         ForEachAura(self.states.unit, AuraUtil.AuraFilters.Harmful, batchCount,
-            HandleAura,
+            makeHandle("harmful"),
             usePackedAura)
     end
     if not ignoreBuffs then
         ForEachAura(self.states.unit, AuraUtil.AuraFilters.Helpful, batchCount,
-            HandleAura,
+            makeHandle("helpful"),
             usePackedAura)
     end
 end
@@ -132,40 +171,87 @@ function AurasMixin:UpdateAurasInternal(event, unit, unitAuraUpdateInfo)
         stealableChanged = true
         fullUpdate = true
     else
-        if unitAuraUpdateInfo.addedAuras ~= nil then
+        local IsAuraNonSecret = F.IsAuraNonSecret
+        local forceFullFromAdds = false
+        if unitAuraUpdateInfo.addedAuras ~= nil and Cell.isMidnight and IsAuraNonSecret then
             for _, aura in ipairs(unitAuraUpdateInfo.addedAuras) do
-                local type = ProcessAura(aura, self._ignoreBuffs, self._ignoreDebuffs, unit)
-
-                if type == AuraUtil.AuraUpdateChangedType.Debuff or type == AuraUtil.AuraUpdateChangedType.Dispel then
-                    self._auraDebuffCache[aura.auraInstanceID] = aura
-                    debuffsChanged = true
-                    dispelsChanged = dispelsChanged or type == AuraUtil.AuraUpdateChangedType.Dispel
-                elseif type == AuraUtil.AuraUpdateChangedType.Buff then
-                    self._auraBuffCache[aura.auraInstanceID] = aura
-                    buffsChanged = true
-                    stealableChanged = stealableChanged or aura.isDispellable
+                if not IsAuraNonSecret(aura) then
+                    forceFullFromAdds = true
+                    break
                 end
             end
         end
 
-        if unitAuraUpdateInfo.updatedAuraInstanceIDs ~= nil then
+        if forceFullFromAdds then
+            self:ParseAllAuras(self._ignoreBuffs, self._ignoreDebuffs, unit)
+            debuffsChanged = true
+            buffsChanged = true
+            dispelsChanged = true
+            stealableChanged = true
+            fullUpdate = true
+        elseif unitAuraUpdateInfo.addedAuras ~= nil then
+            -- Midnight: incremental adds may have readable spellId but secret helpful/harmful flags;
+            -- ProcessAura(..., nil) then returns None and the aura never enters cache — fall back to full parse.
+            local addedTypes
+            if Cell.isMidnight and IsAuraNonSecret then
+                addedTypes = {}
+                for i, aura in ipairs(unitAuraUpdateInfo.addedAuras) do
+                    if not IsAuraNonSecret(aura) then
+                        forceFullFromAdds = true
+                        break
+                    end
+                    local typ = ProcessAura(aura, self._ignoreBuffs, self._ignoreDebuffs, unit, nil)
+                    addedTypes[i] = typ
+                    if typ == AuraUtil.AuraUpdateChangedType.None then
+                        forceFullFromAdds = true
+                        break
+                    end
+                end
+            end
+
+            if forceFullFromAdds then
+                self:ParseAllAuras(self._ignoreBuffs, self._ignoreDebuffs, unit)
+                debuffsChanged = true
+                buffsChanged = true
+                dispelsChanged = true
+                stealableChanged = true
+                fullUpdate = true
+            else
+                for i, aura in ipairs(unitAuraUpdateInfo.addedAuras) do
+                    local type = addedTypes and addedTypes[i] or ProcessAura(aura, self._ignoreBuffs, self._ignoreDebuffs, unit, nil)
+
+                    if type == AuraUtil.AuraUpdateChangedType.Debuff or type == AuraUtil.AuraUpdateChangedType.Dispel then
+                        self._auraDebuffCache[aura.auraInstanceID] = aura
+                        debuffsChanged = true
+                        dispelsChanged = dispelsChanged or type == AuraUtil.AuraUpdateChangedType.Dispel
+                    elseif type == AuraUtil.AuraUpdateChangedType.Buff then
+                        self._auraBuffCache[aura.auraInstanceID] = aura
+                        buffsChanged = true
+                        stealableChanged = stealableChanged or AuraBoolSafe(aura.isDispellable)
+                    end
+                end
+            end
+        end
+
+        if not fullUpdate and unitAuraUpdateInfo.updatedAuraInstanceIDs ~= nil then
             for _, auraInstanceID in ipairs(unitAuraUpdateInfo.updatedAuraInstanceIDs) do
                 if self._auraDebuffCache[auraInstanceID] ~= nil then
                     local newAura = GetAuraDataByAuraInstanceID(self.states.unit, auraInstanceID)
                     if newAura then
                         newAura.dispelName = CheckDebuffType(newAura.dispelName, newAura.spellId)
-                        dispelsChanged = dispelsChanged or newAura.dispelName ~= "none"
+                        dispelsChanged = dispelsChanged or DispelNameNontrivial(newAura.dispelName)
                     else
-                        dispelsChanged = dispelsChanged or self._auraDebuffCache[auraInstanceID].dispelName ~= "none"
+                        local oldDn = self._auraDebuffCache[auraInstanceID].dispelName
+                        dispelsChanged = dispelsChanged or DispelNameNontrivial(oldDn)
                     end
                     self._auraDebuffCache[auraInstanceID] = newAura
                     debuffsChanged = true
                 elseif self._auraBuffCache[auraInstanceID] ~= nil then
                     local newAura = GetAuraDataByAuraInstanceID(self.states.unit, auraInstanceID)
                     if newAura then
-                        stealableChanged = stealableChanged or newAura.isDispellable
+                        stealableChanged = stealableChanged or AuraBoolSafe(newAura.isDispellable)
                     else
-                        stealableChanged = stealableChanged or self._auraBuffCache[auraInstanceID].isDispellable
+                        stealableChanged = stealableChanged or AuraBoolSafe(self._auraBuffCache[auraInstanceID].isDispellable)
                     end
                     self._auraBuffCache[auraInstanceID] = newAura
                     buffsChanged = true
@@ -173,14 +259,14 @@ function AurasMixin:UpdateAurasInternal(event, unit, unitAuraUpdateInfo)
             end
         end
 
-        if unitAuraUpdateInfo.removedAuraInstanceIDs ~= nil then
+        if not fullUpdate and unitAuraUpdateInfo.removedAuraInstanceIDs ~= nil then
             for _, auraInstanceID in ipairs(unitAuraUpdateInfo.removedAuraInstanceIDs) do
                 if self._auraDebuffCache[auraInstanceID] ~= nil then
-                    dispelsChanged = dispelsChanged or self._auraDebuffCache[auraInstanceID].dispelName ~= "none"
+                    dispelsChanged = dispelsChanged or DispelNameNontrivial(self._auraDebuffCache[auraInstanceID].dispelName)
                     self._auraDebuffCache[auraInstanceID] = nil
                     debuffsChanged = true
                 elseif self._auraBuffCache[auraInstanceID] ~= nil then
-                    stealableChanged = stealableChanged or self._auraBuffCache[auraInstanceID].isDispellable
+                    stealableChanged = stealableChanged or AuraBoolSafe(self._auraBuffCache[auraInstanceID].isDispellable)
                     self._auraBuffCache[auraInstanceID] = nil
                     buffsChanged = true
                 end
@@ -195,8 +281,8 @@ end
 --- Used to prevent aura update spam
 --- Mostly relevant when full updating widgets since they will all ask for aura update
 function AurasMixin:QueueAuraUpdate()
-    if not self:IsVisible() then return end
     if self._ignoreBuffs and self._ignoreDebuffs then return end
+    -- Allow queueing while hidden: OnUpdate does not run until shown, then we refresh caches.
     self._auraUpdateRequired = true
 end
 
