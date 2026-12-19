@@ -1,4 +1,4 @@
-## Interface: 120007, 120100
+## Interface: 120007, 120100, 120107
 ## Title: Cell (!Cell Patches)
 ## Version: r277-beta-cuf1
 ## Author: enderneko / Cell_UnitFrames
