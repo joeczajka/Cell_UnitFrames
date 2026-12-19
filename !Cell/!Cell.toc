@@ -1,0 +1,16 @@
+## Interface: 120007, 120100
+## Title: Cell (!Cell Patches)
+## Version: r277-beta-cuf1
+## Author: enderneko / Cell_UnitFrames
+## X-Flavor: Mainline
+## X-CUF-Patches: true
+## Dependencies: Cell
+## Notes: Midnight patches for stock Cell. Enable with Cell + Cell_UnitFrames.
+## IconTexture: Interface\AddOns\Cell\Media\icon.tga
+
+Patches/Init.lua
+Patches/DispelType.lua
+Patches/IsInRange.lua
+Patches/InRangeFade.lua
+Patches/AuraCooldown.lua
+Patches/LibGroupInfo.lua
