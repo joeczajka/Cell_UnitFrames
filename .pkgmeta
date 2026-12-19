@@ -1,13 +1,21 @@
+# The repo holds two addons side by side. The release zip contains both
+# folders, ready to extract into Interface\AddOns:
+#   Cell_UnitFrames/   the unit frames
+#   !Cell/             Midnight patch layer for stock Cell
 package-as: Cell_UnitFrames
+
+move-folders:
+  Cell_UnitFrames/Cell_UnitFrames: Cell_UnitFrames
+  Cell_UnitFrames/!Cell: "!Cell"
 
 required-dependencies:
   - cell
 
 externals:
-  Libs/LibDispel: https://github.com/lua-wow/LibDispel
+  Cell_UnitFrames/Libs/LibDispel: https://github.com/lua-wow/LibDispel
 
 manual-changelog:
-  filename: CHANGELOG.md
+  filename: Cell_UnitFrames/CHANGELOG.md
   markup-type: markdown
 
 ignore:
@@ -15,4 +23,6 @@ ignore:
   - WidgetAnnotations.lua
   - FramePoolAnnotation.lua
   - README.md
+  - LICENSE
+  - Cell.code-workspace
   - generate_changelog.sh

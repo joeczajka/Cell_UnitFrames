@@ -4,7 +4,7 @@
   "Lua.runtime.version": "Lua 5.1",
   "Lua.workspace.ignoreDir": [
     ".vscode",
-    "Snippets"
+    "Cell_UnitFrames/Snippets"
   ],
   "Lua.runtime.builtin": {
     "basic": "disable",

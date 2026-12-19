@@ -23,12 +23,12 @@ fi
 date=$( git log -1 --date=short --format="%ad" )
 url=$( git remote get-url origin | sed -e 's/^git@\(.*\):/https:\/\/\1\//' -e 's/\.git$//' )
 
-echo -ne "# [${version}](${url}/tree/${current}) ($date)\n\n[Full Changelog](${url}/compare/${previous}...${current})\n\n" > "CHANGELOG.md"
+echo -ne "# [${version}](${url}/tree/${current}) ($date)\n\n[Full Changelog](${url}/compare/${previous}...${current})\n\n" > "Cell_UnitFrames/CHANGELOG.md"
 
 if [ "$version" = "$tag" ]; then # on a tag
   # Fetch release notes using GitHub CLI
   releaseNotes=$(gh release view "$tag" --json body -q ".body")
-  echo -ne "## Release Notes\n${releaseNotes}\n" >> "CHANGELOG.md"
+  echo -ne "## Release Notes\n${releaseNotes}\n" >> "Cell_UnitFrames/CHANGELOG.md"
 fi
 
 # Create temporary file to store shortlog output
@@ -85,4 +85,4 @@ rm "$tempFile"
       echo "$commit"
     done
   fi
-} >> "CHANGELOG.md"
+} >> "Cell_UnitFrames/CHANGELOG.md"

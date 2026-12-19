@@ -43,7 +43,7 @@ jobs:
         uses: Stanzilla/cat@2.0.2
         id: readChanglog
         with:
-          path: CHANGELOG.md
+          path: Cell_UnitFrames/CHANGELOG.md
 
       # once cloned, we just run the GitHub Action for the packager project
       - name: Package and release

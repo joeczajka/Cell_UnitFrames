@@ -12,6 +12,28 @@ Plugin for the amazing AddOn **[Cell](https://www.curseforge.com/wow/addons/cell
 
 Simply head into the **Layouts** tab in **Cell** to start customizing your frames.
 
+## This fork (Midnight)
+
+This fork carries the community Midnight continuation (v1.5.0 onward) and the `!Cell` patch addon.
+The repo holds two addons side by side:
+
+```
+Cell_UnitFrames/   the unit frames addon
+!Cell/             Midnight patch layer for stock Cell
+```
+
+Install both as separate folders in `Interface\AddOns`, next to **Cell** itself (r277-beta or the
+`midnight` branch of a Cell fork). WoW only loads addons one level deep, so don't put them inside
+another folder. For development, link each folder into AddOns (Windows, admin not needed):
+
+```bat
+mklink /J "<WoW>\_retail_\Interface\AddOns\Cell_UnitFrames" "<repo>\Cell_UnitFrames"
+mklink /J "<WoW>\_retail_\Interface\AddOns\!Cell" "<repo>\!Cell"
+```
+
+`Cell_UnitFrames/Libs/LibDispel` is not committed; the release packager fetches it. To run from a
+fresh clone, clone [LibDispel](https://github.com/lua-wow/LibDispel) into that folder.
+
 ## Units currently available
 
 - **Player**
